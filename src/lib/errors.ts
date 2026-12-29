@@ -1,0 +1,42 @@
+const messages: Record<string, string> = {
+  FINANCE_ONLY: "Only the finance team can do this.",
+  42501: "You no longer have access to this.",
+  CLOCK_UNAVAILABLE: "Server time is unavailable. Try again.",
+  SESSION_REQUIRED: "Sign in to access live finance data.",
+  TITLE_REQUIRED: "Add a title for this update.",
+  NOTE_OR_FILE_REQUIRED: "Write a note or attach a PDF or Excel file.",
+  FILE_NOT_FOUND:
+    "One file did not finish uploading. Remove it and add it again.",
+  NAME_REQUIRED: "Enter your name.",
+  FOUNDER_ONLY: "Only the founder can do this.",
+  REASON_REQUIRED: "Write a reason for this change.",
+  FUTURE_DATE: "You cannot mark attendance for a future date.",
+  CREATE_FAILED: "The member was not created. Try again.",
+  RESET_FAILED: "The password was not changed. The old one still works.",
+  23503: "Move everyone out of this group first.",
+  23505: "A group with this name already exists.",
+};
+export function errorMessage(
+  error: { message: string; code?: string },
+  opening?: string,
+) {
+  if (error.message === "SITE_CLOSED")
+    return (
+      "The site is closed." + (opening ? " It opens at " + opening + "." : "")
+    );
+  if (
+    (typeof navigator !== "undefined" && !navigator.onLine) ||
+    /failed to fetch/i.test(error.message)
+  )
+    return "You are offline. Your text is safe, try again when connected.";
+  return (
+    [error.message, error.code]
+      .map((k) => (k && Object.hasOwn(messages, k) ? messages[k] : undefined))
+      .find(Boolean) ?? "Something went wrong. Try again in a minute."
+  );
+}
+export function moneyError(error:unknown){
+  const e=error as {message?:string;code?:string}
+  if(e?.message==='FUTURE_DATE')return 'The date cannot be in the future.'
+  return errorMessage({message:e?.message??'',code:e?.code})
+}
