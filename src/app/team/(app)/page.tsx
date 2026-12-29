@@ -1,5 +1,7 @@
 "use client";
-import { useWorkspace, shift } from "@/lib/workspace";
+import { useMember } from "@/lib/records";
+import { QueryState } from "@/components/ui/query-state";
+import { useWorkspace } from "@/lib/workspace";
 import { MyAttendance, Calendar } from "@/features/attendance/attendance";
 import { Received } from "@/features/payments/payments";
 import { StatTile } from "@/components/ui";
@@ -7,15 +9,10 @@ import { Identity } from "@/components/shared";
 import { formatDate } from "@/lib/format";
 import Link from "next/link";
 export default function Dashboard() {
-  const { data, me, today } = useWorkspace();
-  const ideas = data.ideas.filter((i) => i.author === me.id);
-  const due = shift(ideas[0]?.day || me.joined || today, data.cycle);
-  const days = new Set<string>();
-  const changes = data.changes.filter((x) => {
-    if (x.who !== me.id || days.has(x.day)) return false;
-    days.add(x.day);
-    return true;
-  });
+  const { me, today } = useWorkspace();
+  const q = useMember();
+  if (!q.data || q.error) return <QueryState queries={[q]} />;
+  const due = q.data.idea_due_on;
   return (
     <>
       <Identity p={me} />
@@ -23,23 +20,17 @@ export default function Dashboard() {
         <MyAttendance />
         <div className="stack">
           <div className="grid grid-cols-2 gap-3">
-            <StatTile
-              label="Present days"
-              value={changes.filter((x) => x.status === "Present").length}
-            />
-            <StatTile
-              label="Absent days"
-              value={changes.filter((x) => x.status === "Absent").length}
-            />
+            <StatTile label="Present days" value={q.data.present_days} />
+            <StatTile label="Absent days" value={q.data.absent_days} />
             <StatTile
               label="Work updates"
               href="/team/updates"
-              value={data.work.filter((w) => w.author === me.id).length}
+              value={q.data.work_updates}
             />
             <StatTile
               label="Project ideas"
               href="/team/ideas"
-              value={ideas.length}
+              value={q.data.ideas}
             />
           </div>
           <Received />

@@ -1,6 +1,9 @@
 "use client";
 import { useState } from "react";
-import { useWorkspace, uid } from "@/lib/workspace";
+import { useIdeas, writeIdea } from "./queries";
+import { Problem, QueryState } from "@/components/ui/query-state";
+import { useSave, dashboards } from "@/lib/records";
+import { useWorkspace } from "@/lib/workspace";
 import {
   Button,
   Input,
@@ -17,16 +20,19 @@ const fields = {
   profit: "Profit plan",
 };
 export function Ideas() {
-  const { data, patch, founder, me, today, name } = useWorkspace();
+  const { founder, me } = useWorkspace();
   const [tab, change] = useState("All");
   const [edit, set] = useState("");
   const [remove, ask] = useState("");
   const [error, report] = useState("");
-  const idea = data.ideas.find((i) => i.id === edit);
-  const list = data.ideas.filter(
-    (i) => tab === "All" || i.author === "Founder",
-  );
+  const q = useIdeas(tab);
+  const { save, busy, problem, report: notify } = useSave();
+  const keys = ["ideas", ...dashboards];
+  const list = q.data ?? [];
+  const idea = list.find((i) => i.id === edit);
   function close() {
+    if (busy) return;
+    notify("");
     set("");
     report("");
   }
@@ -38,14 +44,18 @@ export function Ideas() {
         )}
         <Button onClick={() => set("new")}>Share an idea</Button>
       </div>
-      {!list.length && <EmptyState title="No project ideas yet" />}
+      {!q.data || q.error ? (
+        <QueryState queries={[q]} />
+      ) : (
+        !list.length && <EmptyState title="No project ideas yet" />
+      )}
       {list.map((i) => (
         <article key={i.id} className="panel stack">
           <details className="group">
             <summary className="min-h-11 font-display text-xl font-semibold">
               {i.title}
               <span className="block subtle py-2">
-                {name(i.author)} · {formatDate(i.day)}
+                {i.authorName} · {formatDate(i.day)}
               </span>
               <span className="line-clamp-2 group-open:hidden text-sm font-body font-normal">
                 {i.description}
@@ -91,21 +101,21 @@ export function Ideas() {
               profit,
             }).find(([k, v]) => v.length < (k === "title" ? 3 : 20));
             if (invalid) return report(invalid[0]);
-            const entry = {
-              id: idea?.id || uid(),
-              day: idea?.day || today,
-              author: idea?.author || me.id,
-              title,
-              description,
-              market,
-              profit,
-            };
-            patch({
-              ideas: idea
-                ? data.ideas.map((i) => (i.id === edit ? entry : i))
-                : [entry, ...data.ideas],
-            });
-            close();
+            void save(
+              () =>
+                writeIdea(idea?.id || "", {
+                  title,
+                  description,
+                  market,
+                  profit,
+                }),
+              keys,
+              idea ? "Idea updated." : "Idea shared.",
+              () => {
+                set("");
+                report("");
+              },
+            );
           }}
         >
           <Input
@@ -128,20 +138,32 @@ export function Ideas() {
               error={error === k ? "Enter at least 20 characters." : ""}
             />
           ))}
-          <Button type="submit">Save idea</Button>
+          <Problem message={problem} />
+          <Button type="submit" loading={busy}>
+            Save idea
+          </Button>
         </form>
       </SidePanel>
       <ConfirmDialog
         title="Delete idea?"
         action="Delete"
         open={!!remove}
-        onClose={() => ask("")}
-        onConfirm={() => {
-          patch({ ideas: data.ideas.filter((i) => i.id !== remove) });
+        busy={busy}
+        onClose={() => {
           ask("");
+          notify("");
+        }}
+        onConfirm={() => {
+          void save(
+            () => writeIdea(remove),
+            keys,
+            "Idea deleted.",
+            () => ask(""),
+          );
         }}
       >
-        Delete “{data.ideas.find((i) => i.id === remove)?.title}”?
+        <Problem message={problem} />
+        Delete “{list.find((i) => i.id === remove)?.title}”?
       </ConfirmDialog>
     </>
   );

@@ -14,15 +14,13 @@ import {
   Settings,
   User,
   Menu,
-  ArrowLeftRight,
   LogOut,
   Clock3,
 } from "lucide-react";
 import { Mark, Identity } from "./shared";
 import { SidePanel } from "./ui";
 import { useWorkspace } from "@/lib/workspace";
-import { useFinanceSession, useMoneyAccess } from "@/lib/finance-access";
-import { connected } from "@/lib/supabase/browser";
+import { useMember } from "@/lib/records";
 import { signOut } from "@/features/auth/queries";
 import { useToast } from "./ui";
 import { formatDate, formatTime } from "@/lib/format";
@@ -36,23 +34,17 @@ const links = [
   ["ideas", "Project ideas", Lightbulb],
   ["settings", "Settings", Settings],
   ["profile", "Profile", User],
-  ["money", "Give money", Wallet],
 ] as const;
 export function Portal({ children }: { children: React.ReactNode }) {
-  const { founder, now, me, data, today, status } = useWorkspace();
+  const { founder, now, me, hours, today } = useWorkspace();
   const [open, set] = useState(false);
   const [leaving, leave] = useState(false);
   const toast = useToast();
-  useFinanceSession();
-  const { allowed } = useMoneyAccess();
+  const member = useMember(!founder);
   const path = usePathname();
   const root = founder ? "/founder" : "/team";
   const items = links.filter(([k]) =>
-    founder
-      ? k !== "profile" && k !== "money"
-      : k === "money"
-        ? allowed
-        : ["", "updates", "ideas", "profile"].includes(k),
+    founder ? k !== "profile" : ["", "updates", "ideas", "profile"].includes(k),
   );
   const active = path.split("/")[2] || "";
   const nav = items.map(([k, label, Icon]) => (
@@ -81,48 +73,38 @@ export function Portal({ children }: { children: React.ReactNode }) {
       </Link>
       <nav className="space-y-1">{nav}</nav>
       <div className="mt-auto pt-6">
-        {connected ? (
-          <button
-            className="nav-item"
-            disabled={leaving}
-            title="Sign out"
-            onClick={async () => {
-              leave(true);
-              try {
-                await signOut();
-                window.location.replace(root + "/login");
-              } catch {
-                leave(false);
-                toast("Unable to sign out. Try again.");
-              }
-            }}
-          >
-            <LogOut size={18} />
-            <span>{leaving ? "Signing out…" : "Sign out"}</span>
-          </button>
-        ) : (
-          <Link
-            className="nav-item"
-            href={root + "/login"}
-            title="Exit preview"
-          >
-            <LogOut size={18} />
-            <span>Exit preview</span>
-          </Link>
-        )}
+        <button
+          className="nav-item"
+          disabled={leaving}
+          title="Sign out"
+          onClick={async () => {
+            leave(true);
+            try {
+              await signOut();
+              window.location.replace(root + "/login");
+            } catch {
+              leave(false);
+              toast("Unable to sign out. Try again.");
+            }
+          }}
+        >
+          <LogOut size={18} />
+          <span>{leaving ? "Signing out…" : "Sign out"}</span>
+        </button>
       </div>
     </>
   );
   const until = (at: string) =>
     (Date.parse(today + "T" + at + ":00+05:30") - now.getTime()) / 60000;
   const warning =
-    until(data.hours.site_close) <= 10 && until(data.hours.site_close) > 0
-      ? "The site closes at " + data.hours.site_close
-      : status(me.id) === "Waiting" &&
-          until(data.hours.finalize_at) <= 30 &&
-          until(data.hours.finalize_at) > 0
+    !founder && until(hours.site_close) <= 10 && until(hours.site_close) > 0
+      ? "The site closes at " + hours.site_close
+      : !founder &&
+          member.data?.today_status === "pending" &&
+          until(hours.finalize_at) <= 30 &&
+          until(hours.finalize_at) > 0
         ? "Submit your work before " +
-          data.hours.finalize_at +
+          hours.finalize_at +
           " to confirm attendance"
         : "";
   return (
@@ -139,9 +121,7 @@ export function Portal({ children }: { children: React.ReactNode }) {
         <nav
           className={
             "fixed inset-x-0 bottom-0 z-10 lg:hidden bg-surface border-t border-raised grid py-2 " +
-            (allowed
-              ? "grid-cols-5 text-center [&_span]:text-[10px] [&_span]:leading-tight"
-              : "grid-cols-4")
+            "grid-cols-4"
           }
         >
           {nav}
@@ -171,18 +151,9 @@ export function Portal({ children }: { children: React.ReactNode }) {
             <Clock3 size={16} />
             {formatTime(now)} IST
           </span>
-          {!connected && (
-            <Link
-              href={founder ? "/team" : "/founder"}
-              className="ml-auto nav-item"
-              title="Switch preview"
-            >
-              <ArrowLeftRight size={16} />
-              {founder ? "Team" : "Founder"}
-            </Link>
-          )}
+
           <Link
-            className="hidden sm:block"
+            className="hidden sm:block ml-auto"
             href={root + (founder ? "/settings" : "/profile")}
           >
             <Identity p={me} />
@@ -196,11 +167,6 @@ export function Portal({ children }: { children: React.ReactNode }) {
         >
           <div className="flex flex-wrap justify-between items-center gap-2">
             <h1>{items.find(([k]) => k === active)?.[1]}</h1>
-            <span className="text-xs text-quiet">
-              {connected
-                ? "Live accounts · Dashboard in preview"
-                : "Local preview · Refresh clears data"}
-            </span>
           </div>
           {!founder && warning && (
             <p className="panel text-waiting">{warning}</p>

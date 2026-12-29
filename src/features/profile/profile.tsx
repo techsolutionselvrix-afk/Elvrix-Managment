@@ -1,7 +1,10 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button, Input, PersonAvatar, useToast } from "@/components/ui";
 import { values, Password } from "@/components/shared";
+import { useSave } from "@/lib/records";
+import { Problem } from "@/components/ui/query-state";
+import { saveProfile } from "./queries";
 import { useWorkspace } from "@/lib/workspace";
 import { useRouter } from "next/navigation";
 import { connected } from "@/lib/supabase/browser";
@@ -93,66 +96,94 @@ export function PasswordForm({ first = false }: { first?: boolean }) {
   );
 }
 export function Profile() {
-  const { data, patch, me, group, founder } = useWorkspace();
-  const [photo, set] = useState(me.photo);
-  const toast = useToast();
+  const { me, founder } = useWorkspace();
+  const [file, choose] = useState<File>();
+  const [preview, set] = useState("");
+  const { save, busy, problem, report } = useSave();
+  useEffect(
+    () => () => {
+      if (preview) URL.revokeObjectURL(preview);
+    },
+    [preview],
+  );
   return (
     <div className="pair items-start">
       <form
         className="stack panel"
         onSubmit={(e) => {
           const f = values(e);
-          if (!f.name) return toast("Enter your name.");
-          patch({
-            people: data.people.map((p) =>
-              p.id === me.id
-                ? { ...p, name: f.name, email: f.email, phone: f.phone, photo }
-                : p,
-            ),
-          });
-          toast("Profile saved in preview.");
+          if (!f.name) return report("Enter your name.");
+          const form = e.currentTarget;
+          void save(
+            () => saveProfile(me.id, f, file, me.avatarPath),
+            ["me", "people", "updates", "attendance"],
+            "Profile saved.",
+            () => {
+              choose(undefined);
+              set("");
+              const input =
+                form.querySelector<HTMLInputElement>("input[type=file]");
+              if (input) input.value = "";
+            },
+          );
         }}
       >
         <h2>Personal details</h2>
-        <PersonAvatar src={photo} name={me.name || me.id} />
-        <Input
-          label="Photo"
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (!file) return;
-            if (
-              file.size > 2097152 ||
-              !["image/jpeg", "image/png", "image/webp"].includes(file.type)
-            )
-              return toast("Choose a JPEG, PNG or WebP up to 2 MB.");
-            set(URL.createObjectURL(file));
-          }}
-        />
-        <Input
-          label="Full name"
-          name="name"
-          required
-          minLength={2}
-          maxLength={80}
-          defaultValue={me.name}
-        />
-        <Input
-          label="Email"
-          name="email"
-          type="email"
-          defaultValue={me.email}
-        />
-        <Input label="Phone" name="phone" type="tel" defaultValue={me.phone} />
-        {!founder && (
-          <>
-            <Input label="Team ID" disabled value={me.teamId ?? me.id} />
-            <Input label="Group" disabled value={group(me.group)} />
-            <Input label="Designation" disabled value={me.designation} />
-          </>
-        )}
-        <Button type="submit">Save profile</Button>
+        <fieldset className="stack" disabled={busy}>
+          <PersonAvatar src={preview || me.photo} name={me.name || me.id} />
+          <Input
+            label="Photo"
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              if (
+                file.size > 2097152 ||
+                !["image/jpeg", "image/png", "image/webp"].includes(file.type)
+              ) {
+                choose(undefined);
+                set("");
+                e.target.value = "";
+                return report("Choose a JPEG, PNG or WebP up to 2 MB.");
+              }
+              report("");
+              choose(file);
+              set(URL.createObjectURL(file));
+            }}
+          />
+          <Input
+            label="Full name"
+            name="name"
+            required
+            minLength={2}
+            maxLength={80}
+            defaultValue={me.name}
+          />
+          <Input
+            label="Email"
+            name="email"
+            type="email"
+            defaultValue={me.email}
+          />
+          <Input
+            label="Phone"
+            name="phone"
+            type="tel"
+            defaultValue={me.phone}
+          />
+          {!founder && (
+            <>
+              <Input label="Team ID" disabled value={me.teamId ?? me.id} />
+              <Input label="Group" disabled value={me.groupName ?? ""} />
+              <Input label="Designation" disabled value={me.designation} />
+            </>
+          )}
+          <Problem message={problem} />
+          <Button loading={busy} type="submit">
+            Save profile
+          </Button>
+        </fieldset>
       </form>
       <PasswordForm />
     </div>

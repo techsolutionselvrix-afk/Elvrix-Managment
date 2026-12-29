@@ -1,17 +1,32 @@
 "use client";
 import { ClockRing } from "@/components/motion/clock-ring";
-import { useWorkspace, shift } from "@/lib/workspace";
+import { useClock } from "@/lib/clock";
+import { connected } from "@/lib/supabase/browser";
+import { ErrorState, Skeleton } from "@/components/ui";
+import { shift } from "@/lib/workspace";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 export default function Closed() {
-  const {
-    data: { hours },
-    now,
-    today,
-    time,
-  } = useWorkspace();
+  const { clock, error, refetch } = useClock();
   const router = useRouter();
+  useEffect(() => {
+    if (clock?.open) router.replace("/team/login");
+  }, [clock?.open, router]);
+  if (!connected || error)
+    return (
+      <main className="panel">
+        <ErrorState
+          message="Opening time unavailable."
+          retry={connected ? refetch : undefined}
+        />
+        <Link className="nav-item" href="/founder/login">
+          Founder login
+        </Link>
+      </main>
+    );
+  if (!clock) return <Skeleton className="h-40" />;
+  const { hours, today, time, now } = clock;
   const next = time >= hours.site_open ? shift(today, 1) : today;
   const left = Math.ceil(
     (Date.parse(next + "T" + hours.site_open + ":00+05:30") - now.getTime()) /
@@ -21,10 +36,7 @@ export default function Closed() {
     (Date.parse(next + "T" + hours.site_open + ":00+05:30") -
       Date.parse(shift(next, -1) + "T" + hours.site_close + ":00+05:30")) /
     1000;
-  useEffect(() => {
-    if (time >= hours.site_open && time < hours.site_close)
-      router.replace("/team/login");
-  }, [time, hours, router]);
+
   return (
     <main className="min-h-dvh grid place-items-center p-4">
       <section className="panel text-center stack">

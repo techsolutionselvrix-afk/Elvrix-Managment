@@ -1,21 +1,47 @@
 "use client";
-import { useState } from "react";
-import Link from "next/link";
+import { useState, useEffect } from "react";
+
 import { useRouter } from "next/navigation";
 import { ArrowRight, Clock3 } from "lucide-react";
-import { Input, Button, Select } from "@/components/ui";
+import { Input, Button } from "@/components/ui";
 import { Mark, Password, Tabs } from "@/components/shared";
-import { useWorkspace } from "@/lib/workspace";
+import { useClock } from "@/lib/clock";
+import { currentAccount } from "./queries";
+import { useQuery } from "@tanstack/react-query";
 import { formatTime, formatDate } from "@/lib/format";
 import { connected } from "@/lib/supabase/browser";
 import { login } from "./queries";
 export function Login({ team = false }: { team?: boolean }) {
-  const { now, data, patch } = useWorkspace();
+  const { clock, error: clockError, refetch } = useClock();
+  const now = clock?.now;
   const router = useRouter();
-  const [id, set] = useState(data.team);
+
   const [message, show] = useState("");
   const [busy, wait] = useState(false);
-  const members = data.people.filter((p) => p.active && p.group);
+  const account = useQuery({
+    queryKey: ["me"],
+    queryFn: currentAccount,
+    enabled: connected,
+    refetchOnMount: "always",
+    retry: 1,
+  });
+  const open = clock?.open;
+  useEffect(() => {
+    if (!connected) return;
+    if (team)
+      document.cookie = "portal=team; Max-Age=31536000; Path=/; SameSite=Lax";
+    const user = account.data;
+    if (user && user !== "closed")
+      router.replace(
+        user.must_change_password
+          ? "/team/new-password"
+          : user.role === "founder"
+            ? "/founder"
+            : "/team",
+      );
+    else if (account.isSuccess && team && open === false)
+      router.replace("/closed");
+  }, [team, account.data, account.isSuccess, open, router]);
   return (
     <main className="min-h-dvh flex flex-col max-w-[1500px] mx-auto px-5 sm:px-12 lg:px-20 py-6 sm:py-10">
       <header className="flex items-center justify-between gap-3">
@@ -28,7 +54,7 @@ export function Login({ team = false }: { team?: boolean }) {
         </div>
         <div className="flex items-center gap-2 text-quiet">
           <Clock3 size={16} className="text-cyan" />
-          {formatTime(now)} IST
+          {now ? formatTime(now) + " IST" : "Server time unavailable"}
         </div>
       </header>
       <div className="flex-1 grid lg:grid-cols-[1.15fr_1fr] items-center gap-8 py-8">
@@ -67,7 +93,7 @@ export function Login({ team = false }: { team?: boolean }) {
               className="text-cyan motion-reduce:transform-none"
               strokeDasharray="265 967"
               transform={
-                "rotate(" + (now.getUTCSeconds() * 6 - 90) + " 250 250)"
+                "rotate(" + ((now?.getUTCSeconds() ?? 0) * 6 - 90) + " 250 250)"
               }
             />
             <circle
@@ -82,7 +108,7 @@ export function Login({ team = false }: { team?: boolean }) {
           </svg>
           <Mark className="absolute w-[29%] drop-shadow-[0_0_28px_var(--color-blue)]" />
           <div className="absolute bottom-[19%] text-xs tracking-widest text-quiet uppercase">
-            {formatDate(now)}
+            {now && formatDate(now)}
           </div>
         </div>
         <section className="login-card panel stack mx-auto w-full max-w-md sm:p-9 gap-6 shadow-2xl">
@@ -101,10 +127,8 @@ export function Login({ team = false }: { team?: boolean }) {
             onSubmit={async (e) => {
               e.preventDefault();
               if (!connected)
-                return show(
-                  "Sign-in needs the authentication service. Use the preview below.",
-                );
-              if (busy) return;
+                return show("The account service is not configured.");
+              if (busy || !clock || (team && !open)) return;
               const form = e.currentTarget;
               const fields = new FormData(form);
               wait(true);
@@ -117,11 +141,13 @@ export function Login({ team = false }: { team?: boolean }) {
                 );
                 form.reset();
                 window.location.replace(destination);
-              } catch {
+              } catch (e) {
                 show(
-                  team
-                    ? "Incorrect Team ID or password."
-                    : "Incorrect email or password.",
+                  (e as Error).message === "CHECK_IN_FAILED"
+                    ? "Check-in failed. Try again."
+                    : team
+                      ? "Incorrect Team ID or password."
+                      : "Incorrect email or password.",
                 );
                 wait(false);
               }
@@ -138,7 +164,14 @@ export function Login({ team = false }: { team?: boolean }) {
             <Password label="Password" name="password" autoComplete="off" />
             <Button
               type="submit"
-              loading={busy}
+              disabled={
+                !connected ||
+                !!clockError ||
+                !clock ||
+                account.isPending ||
+                (team && !open)
+              }
+              loading={busy || (connected && !clock && !clockError)}
               variant={connected ? "primary" : "secondary"}
             >
               Sign in <ArrowRight size={17} />
@@ -150,44 +183,21 @@ export function Login({ team = false }: { team?: boolean }) {
             )}
           </form>
           {!connected && (
-            <div className="border-t border-raised pt-4 stack">
-              <p className="text-xs text-quiet">
-                Frontend preview · Leave credentials blank
-              </p>
-              {team && members.length > 0 && (
-                <Select
-                  label="Preview as"
-                  value={id}
-                  onChange={(e) => set(e.target.value)}
-                >
-                  <option value="Team">Team</option>
-                  {members.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </Select>
-              )}
-              <Link
-                className="action"
-                href={team ? "/team" : "/founder"}
-                onClick={() => {
-                  if (team) patch({ team: id });
-                  sessionStorage.setItem("portal", team ? "team" : "founder");
-                }}
-              >
-                Open {team ? "team" : "founder"} preview{" "}
-                <ArrowRight size={16} />
-              </Link>
-              {team && (
-                <Link
-                  className="nav-item justify-center"
-                  href="/team/new-password"
-                >
-                  First login
-                </Link>
-              )}
-            </div>
+            <p role="alert" className="text-waiting">
+              Sign-in is unavailable. Ask the administrator to configure
+              Supabase.
+            </p>
+          )}
+          {connected && (clockError || account.error) && (
+            <Button
+              loading={account.isFetching}
+              onClick={() => {
+                void refetch();
+                void account.refetch();
+              }}
+            >
+              Retry connection
+            </Button>
           )}
         </section>
       </div>

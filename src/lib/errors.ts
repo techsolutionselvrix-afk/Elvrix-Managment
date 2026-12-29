@@ -1,8 +1,10 @@
 const messages: Record<string, string> = {
-  FINANCE_ONLY: "Only the finance team can do this.",
+  DUPLICATE_HOLIDAY: "A holiday already exists on that date.",
+  DUPLICATE_ENTRY: "This entry already exists. Check the list before retrying.",
+  INVALID_PHOTO: "Choose a JPEG, PNG or WebP up to 2 MB.",
   42501: "You no longer have access to this.",
   CLOCK_UNAVAILABLE: "Server time is unavailable. Try again.",
-  SESSION_REQUIRED: "Sign in to access live finance data.",
+  SESSION_REQUIRED: "Sign in to access your account.",
   TITLE_REQUIRED: "Add a title for this update.",
   NOTE_OR_FILE_REQUIRED: "Write a note or attach a PDF or Excel file.",
   FILE_NOT_FOUND:
@@ -35,8 +37,7 @@ export function errorMessage(
       .find(Boolean) ?? "Something went wrong. Try again in a minute."
   );
 }
-export function moneyError(error:unknown){
-  const e=error as {message?:string;code?:string}
-  if(e?.message==='FUTURE_DATE')return 'The date cannot be in the future.'
-  return errorMessage({message:e?.message??'',code:e?.code})
+export function friendly(error: unknown) {
+  const e = error as { message?: string; code?: string };
+  return errorMessage({ message: e?.message ?? "", code: e?.code });
 }

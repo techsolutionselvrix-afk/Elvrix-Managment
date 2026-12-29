@@ -1,11 +1,14 @@
 "use client";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { useWorkspace } from "@/lib/workspace";
+import { useGroups } from "@/lib/records";
+import { QueryState } from "@/components/ui/query-state";
 import { Updates } from "@/features/updates/updates";
 export default function Group() {
   const { id } = useParams<{ id: string }>();
-  const { data } = useWorkspace();
+  const query = useGroups();
+  if (!query.data || query.error) return <QueryState queries={[query]} />;
+  const data = { groups: query.data };
   const group = data.groups.find((g) => g.id === id);
   return (
     <>
@@ -19,7 +22,7 @@ export default function Group() {
           <Updates groupId={id} />
         </>
       ) : (
-        <p>Group unavailable in this preview.</p>
+        <p>Group not found. Return to All groups.</p>
       )}
     </>
   );

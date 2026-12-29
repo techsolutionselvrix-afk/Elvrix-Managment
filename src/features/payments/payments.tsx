@@ -1,232 +1,128 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
-import { useWorkspace, uid } from "@/lib/workspace";
-import {
-  Button,
-  Input,
-  DatePicker,
-  Select,
-  DataTable,
-  EmptyState,
-  Dialog,
-} from "@/components/ui";
-import { Tabs, values } from "@/components/shared";
+import { useWorkspace } from "@/lib/workspace";
+import { usePeople, useGroups, useFounder, useMember } from "@/lib/records";
+import { Button, Input, EmptyState, Dialog } from "@/components/ui";
+import { QueryState } from "@/components/ui/query-state";
+import { Tabs } from "@/components/shared";
 import { formatDate, rupees } from "@/lib/format";
-const kinds = ["Company income", "Company expenses", "Paid to people"];
-export function Balance() {
-  const { data } = useWorkspace();
-  const [income, expenses, paid] = kinds.map((kind) =>
-    data.entries.reduce((sum, x) => sum + (x.kind === kind ? x.amount : 0), 0),
-  );
+import { Balance } from "./balance";
+import { MoneyForm } from "./money-form";
+import { MoneyList } from "./money-list";
+import { labels, type Kind, type Entry } from "./schema";
+import { useRows } from "./queries";
+export { Balance };
+function History({ id }: { id: string }) {
+  const q = useRows("payout", "", id);
+  if (!q.rows || q.error) return <QueryState queries={[q]} />;
   return (
-    <div className="panel stack relative overflow-hidden">
-      <div className="absolute inset-0 bg-linear-to-br from-blue/15 to-transparent pointer-events-none" />
-      <h2>Company balance</h2>
-      <Link
-        href="/founder/payments"
-        className="font-display text-4xl sm:text-5xl font-semibold text-cyan"
-      >
-        {rupees((income - expenses - paid) / 100)}
-      </Link>
-      <div className="grid gap-3">
-        {[income, expenses, paid].map((amount, i) => (
-          <div
-            key={i}
-            className="flex flex-wrap justify-between gap-2 border-t border-raised pt-3"
-          >
-            <span className="subtle">{kinds[i]}</span>
-            {rupees(amount / 100)}
-          </div>
-        ))}
-      </div>
-    </div>
+    <>
+      {!q.rows.length && <EmptyState title="No payments yet" />}
+      {q.rows.map((r) => (
+        <div key={r.id} className="border-t border-raised py-3">
+          {formatDate(r.day)} · {rupees(r.amount / 100)}
+          <p className="subtle">{r.note}</p>
+        </div>
+      ))}
+      {q.hasNextPage && (
+        <Button
+          loading={q.isFetchingNextPage}
+          onClick={() => q.fetchNextPage()}
+        >
+          Load more
+        </Button>
+      )}
+    </>
   );
 }
 export function Received() {
-  const { data, me } = useWorkspace();
+  const { me, founder } = useWorkspace();
   const [open, set] = useState(false);
-  const rows = data.entries
-    .filter((x) => x.who === me.id)
-    .sort((a, b) => b.day.localeCompare(a.day));
+  const a = useFounder(founder),
+    b = useMember(!founder);
+  const total = founder ? a.data?.my_received : b.data?.received;
+  if (total === undefined || (founder ? a.error : b.error))
+    return <QueryState queries={[founder ? a : b]} />;
   return (
     <>
       <button
         className="panel stack w-full text-left hover:border-cyan"
         onClick={() => set(true)}
       >
-        <span className="subtle">My amount received →</span>
+        <span className="subtle">
+          {founder ? "My amount received" : "Amount received"} →
+        </span>
         <span className="text-3xl font-display font-semibold">
-          {rupees(rows.reduce((n, x) => n + x.amount, 0) / 100)}
+          {rupees(total)}
         </span>
       </button>
       <Dialog title="Payment history" open={open} onClose={() => set(false)}>
-        {!rows.length && <EmptyState title="No payments yet" />}
-        {rows.map((r) => (
-          <div key={r.id} className="border-t border-raised py-3">
-            {formatDate(r.day)} · {rupees(r.amount / 100)}
-            <p className="subtle">{r.note}</p>
-          </div>
-        ))}
+        {open && <History id={me.id} />}
       </Dialog>
     </>
   );
 }
 export function Payments() {
-  const { data, patch, people, name, today } = useWorkspace();
-  const [kind, set] = useState(kinds[0]);
+  const { today } = useWorkspace();
+  const people = usePeople(),
+    groups = useGroups();
+  const [kind, set] = useState<Kind>("income");
   const [month, filter] = useState(today.slice(0, 7));
-  const [edit, select] = useState("");
-  const [error, report] = useState("");
-  const current = data.entries.find((x) => x.id === edit);
-  const rows = data.entries
-    .filter((x) => x.kind === kind && x.day.startsWith(month))
-    .sort((a, b) => b.day.localeCompare(a.day));
-  const paid = kind === kinds[2];
+  const [edit, select] = useState<Entry>();
+  if (!people.data || !groups.data || people.error || groups.error)
+    return <QueryState queries={[people, groups]} />;
+  const recipients = people.data
+    .map((p) => ({
+      ...p,
+      group_name: groups.data.find((g) => g.id === p.group_id)?.name ?? null,
+    }))
+    .sort((a, b) => Number(b.is_active) - Number(a.is_active));
   return (
     <>
+      <Tabs
+        options={Object.values(labels)}
+        value={labels[kind]}
+        change={(label) => {
+          const k = (Object.keys(labels) as Kind[]).find(
+            (x) => labels[x] === label,
+          );
+          if (k) set(k);
+          select(undefined);
+        }}
+      />
       <div className="pair">
-        <Balance />
-        <form
-          key={kind + edit}
-          className="panel stack"
-          onSubmit={(e) => {
-            const f = values(e);
-            if (
-              !/^\d{1,10}(\.\d{1,2})?$/.test(f.amount) ||
-              Number(f.amount) <= 0
-            )
-              return report("amount");
-            if (!paid && !f.note) return report("note");
-            const entry = {
-              id: edit || uid(),
-              kind,
-              amount: Math.round(Number(f.amount) * 100),
-              day: f.day,
-              note: f.note,
-              who: f.who || "",
-            };
-            patch({
-              entries: edit
-                ? data.entries.map((x) => (x.id === edit ? entry : x))
-                : [entry, ...data.entries],
-            });
-            filter(f.day.slice(0, 7));
-            report("");
-            select("");
-            e.currentTarget.reset();
-          }}
-        >
-          <h2>
-            {edit ? "Correct" : "Add"} · {kind}
-          </h2>
-          {kind === kinds[1] && (
-            <p className="text-waiting">
-              Do not add salaries here. Use Paid to people.
-            </p>
-          )}
-          {paid && (
-            <Select
-              label="Person"
-              name="who"
-              required
-              defaultValue={current?.who}
-            >
-              {people.map((p) => (
-                <option value={p.id} key={p.id}>
-                  {name(p.id)}
-                </option>
-              ))}
-            </Select>
-          )}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Input
-              label="Amount (₹)"
-              required
-              inputMode="decimal"
-              name="amount"
-              defaultValue={current && current.amount / 100}
-              error={
-                error === "amount"
-                  ? "Enter a positive amount with up to 2 decimals."
-                  : ""
-              }
-            />
-            <DatePicker
-              label="Date"
-              required
-              max={today}
-              defaultValue={current?.day || today}
-              name="day"
-            />
-          </div>
-          <Input
-            label="Note"
-            name="note"
-            required={!paid}
-            defaultValue={current?.note}
-            error={error === "note" ? "Enter a note." : ""}
-          />
-          <Button type="submit">Save entry</Button>
-          {edit && (
-            <Button variant="secondary" onClick={() => select("")}>
-              Cancel
-            </Button>
-          )}
-        </form>
-      </div>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <Tabs
-          options={kinds}
-          value={kind}
-          change={(v) => {
-            set(v);
-            select("");
-            report("");
+        <Balance ledger />
+        <MoneyForm
+          key={kind + (edit?.id ?? "")}
+          people={recipients}
+          kind={kind}
+          edit={edit}
+          finish={(m) => {
+            if (m) filter(m);
+            select(undefined);
           }}
         />
+      </div>
+      <div id="ledger" className="panel stack">
         <Input
           label="Month"
           type="month"
           value={month}
           onChange={(e) => filter(e.target.value)}
         />
-      </div>
-      <div className="panel">
-        {rows.length ? (
-          <DataTable
-            rows={rows}
-            rowKey={(x) => x.id}
-            columns={[
-              { label: "Date", render: (x) => formatDate(x.day) },
-              {
-                label: "Details",
-                render: (x) => (
-                  <span>
-                    {x.who && name(x.who)} {x.note}
-                  </span>
-                ),
-              },
-              { label: "Amount", render: (x) => rupees(x.amount / 100) },
-              {
-                label: "Action",
-                render: (x) => (
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      select(x.id);
-                      window.scrollTo(0, 0);
-                    }}
-                  >
-                    Correct
-                  </Button>
-                ),
-              },
-            ]}
-          />
-        ) : (
-          <EmptyState title="No entries for this month" />
-        )}
+        <MoneyList
+          key={kind + month}
+          month={month}
+          kind={kind}
+          people={recipients}
+          edit={(x) => {
+            select(x);
+            window.scrollTo(0, 0);
+          }}
+          removed={(id) => {
+            if (id === edit?.id) select(undefined);
+          }}
+        />
       </div>
     </>
   );

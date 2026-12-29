@@ -1,5 +1,6 @@
 "use client";
-import { useWorkspace } from "@/lib/workspace";
+import { useFounder } from "@/lib/records";
+import { QueryState } from "@/components/ui/query-state";
 import {
   Today,
   MyAttendance,
@@ -8,7 +9,8 @@ import {
 import { Balance, Received } from "@/features/payments/payments";
 import { StatTile } from "@/components/ui";
 export default function Dashboard() {
-  const { data, people } = useWorkspace();
+  const q = useFounder();
+  if (!q.data || q.error) return <QueryState queries={[q]} />;
   return (
     <>
       <div className="pair">
@@ -25,12 +27,12 @@ export default function Dashboard() {
         <StatTile
           label="People including founder"
           href="/founder/members"
-          value={people.filter((p) => p.active).length}
+          value={q.data.total_people}
         />
         <StatTile
           label="Groups"
           href="/founder/groups"
-          value={data.groups.length}
+          value={q.data.total_groups}
         />
       </div>
       <Calendar />

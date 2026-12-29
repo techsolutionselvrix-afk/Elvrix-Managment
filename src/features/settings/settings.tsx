@@ -1,48 +1,73 @@
 "use client";
 import { useState } from "react";
-import { Button, Input, DatePicker, useToast } from "@/components/ui";
+import { Button, Input, DatePicker, ConfirmDialog } from "@/components/ui";
 import { values } from "@/components/shared";
-import { useWorkspace, defaults } from "@/lib/workspace";
-const labels = {
-  site_open: "Site opens",
-  site_close: "Site closes",
-  checkin_start: "Attendance starts",
-  checkin_end: "Attendance ends",
-  finalize_at: "Work deadline",
-};
+import { Problem, QueryState } from "@/components/ui/query-state";
+import {
+  useSettings,
+  useHolidays,
+  useSave,
+  attendanceKeys,
+} from "@/lib/records";
+import { formatDate } from "@/lib/format";
+import { fields, schedule, holiday, type Hours } from "./queries";
+const refresh = ["settings", "holidays", "clock", ...attendanceKeys];
 export function Settings() {
-  const { data, patch } = useWorkspace();
-  const [hours, set] = useState(data.hours);
-  const [days, choose] = useState(data.days);
-  const toast = useToast();
+  const q = useSettings();
   return (
     <div className="pair items-start">
-      <form
-        className="stack panel"
-        onSubmit={(e) => {
-          const f = values(e);
-          if (!(
-            hours.site_open <= hours.checkin_start &&
-            hours.checkin_start < hours.checkin_end &&
-            hours.checkin_end < hours.finalize_at &&
-            hours.finalize_at <= hours.site_close
-          ))
-            return toast(
-              "Keep attendance and deadline in order within opening hours.",
-            );
-          if (!days.length) return toast("Choose at least one working day.");
-          patch({ hours, days, cycle: Number(f.cycle) });
-          toast("Preview settings saved.");
-        }}
-      >
-        <h2>Site hours · IST</h2>
+      {!q.data || q.error ? (
+        <QueryState queries={[q]} />
+      ) : (
+        <Schedule initial={q.data} />
+      )}
+      <Holidays />
+    </div>
+  );
+}
+function Schedule({
+  initial,
+}: {
+  initial: Hours & { working_days: number[]; idea_cycle_days: number };
+}) {
+  const keys = Object.keys(fields) as (keyof Hours)[];
+  const [hours, set] = useState(
+    () =>
+      Object.fromEntries(keys.map((k) => [k, initial[k].slice(0, 5)])) as Hours,
+  );
+  const [days, choose] = useState(initial.working_days);
+  const { busy, save, problem, report } = useSave();
+  return (
+    <form
+      className="stack panel"
+      onSubmit={(e) => {
+        const f = values(e);
+        if (!(
+          hours.site_open <= hours.checkin_start &&
+          hours.checkin_start < hours.checkin_end &&
+          hours.checkin_end < hours.finalize_at &&
+          hours.finalize_at <= hours.site_close
+        ))
+          return report(
+            "Keep attendance and deadline in order within opening hours.",
+          );
+        if (!days.length) return report("Choose at least one working day.");
+        void save(
+          () => schedule(hours, days, Number(f.cycle)),
+          refresh,
+          "Schedule saved.",
+        );
+      }}
+    >
+      <h2>Site hours · IST</h2>
+      <fieldset disabled={busy} className="stack">
         <div className="grid gap-4 sm:grid-cols-2">
-          {(Object.keys(defaults) as (keyof typeof defaults)[]).map((k) => (
+          {keys.map((k) => (
             <Input
               key={k}
               type="time"
               required
-              label={labels[k]}
+              label={fields[k]}
               value={hours[k]}
               onChange={(e) => set({ ...hours, [k]: e.target.value })}
             />
@@ -54,11 +79,11 @@ export function Settings() {
             min="1"
             max="365"
             required
-            defaultValue={data.cycle}
+            defaultValue={initial.idea_cycle_days}
           />
         </div>
         <p className="text-waiting">
-          Team access is scheduled to end at {hours.site_close} IST each day.
+          Members will be logged out at {hours.site_close} IST from today.
         </p>
         <h3>Working days</h3>
         <div className="flex gap-2 flex-wrap">
@@ -79,39 +104,83 @@ export function Settings() {
             </Button>
           ))}
         </div>
-        <Button type="submit">Save schedule</Button>
-      </form>
+        <Problem message={problem} />
+        <Button type="submit" loading={busy}>
+          Save schedule
+        </Button>
+      </fieldset>
+    </form>
+  );
+}
+function Holidays() {
+  const q = useHolidays();
+  const { busy, save, problem, report } = useSave();
+  const [remove, ask] = useState("");
+  if (!q.data || q.error) return <QueryState queries={[q]} />;
+  return (
+    <section className="panel stack">
       <form
-        className="panel stack"
+        className="stack"
         onSubmit={(e) => {
           const { day, name } = values(e);
-          if (!name || data.holidays.some((x) => x.day === day))
-            return toast("Enter a holiday name and an unused date.");
-          patch({ holidays: [...data.holidays, { day, name }] });
-          e.currentTarget.reset();
+          const form = e.currentTarget;
+          if (!name) return report("Enter a holiday name.");
+          void save(
+            () => holiday(day, name),
+            refresh,
+            "Holiday added.",
+            () => form.reset(),
+          );
         }}
       >
         <h2>Holidays</h2>
         <DatePicker label="Holiday date" name="day" required />
         <Input label="Holiday name" name="name" required />
-        <Button type="submit">Add holiday</Button>
-        {data.holidays.map((h) => (
-          <div
-            className="flex flex-wrap items-center justify-between"
-            key={h.day}
-          >
-            {h.day} · {h.name}
-            <Button
-              variant="secondary"
-              onClick={() =>
-                patch({ holidays: data.holidays.filter((x) => x !== h) })
-              }
-            >
-              Remove
-            </Button>
-          </div>
-        ))}
+        {!remove && <Problem message={problem} />}
+        <Button type="submit" loading={busy && !remove}>
+          Add holiday
+        </Button>
       </form>
-    </div>
+      {q.data.map((h) => (
+        <div
+          className="flex flex-wrap items-center justify-between"
+          key={h.day}
+        >
+          {formatDate(h.day)} · {h.name}
+          <Button
+            disabled={busy}
+            variant="secondary"
+            onClick={() => {
+              report("");
+              ask(h.day);
+            }}
+          >
+            Remove
+          </Button>
+        </div>
+      ))}
+      <ConfirmDialog
+        open={!!remove}
+        title="Remove holiday?"
+        action="Remove"
+        busy={busy}
+        onClose={() => {
+          ask("");
+          report("");
+        }}
+        onConfirm={() =>
+          save(
+            () => holiday(remove),
+            refresh,
+            "Holiday removed.",
+            () => ask(""),
+          )
+        }
+      >
+        {remove && formatDate(remove)} ·{" "}
+        {q.data.find((h) => h.day === remove)?.name}
+        <Problem message={problem} />
+      </ConfirmDialog>
+    </section>
   );
 }

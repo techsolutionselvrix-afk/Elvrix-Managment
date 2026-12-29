@@ -2,7 +2,7 @@
 import { useId, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { Input, Select, PersonAvatar } from "./ui";
-import { useWorkspace, type Person } from "@/lib/workspace";
+import { type Person } from "@/lib/workspace";
 export function Mark({ className = "size-10" }: { className?: string }) {
   const gradient = useId();
   return (
@@ -88,28 +88,30 @@ export function Tabs({
   );
 }
 export function Identity({ p }: { p: Person }) {
-  const { group } = useWorkspace();
   return (
     <span className="flex gap-3 items-center text-left min-w-0">
       <PersonAvatar name={p.name || p.id} src={p.photo} />
       <span className="min-w-0 break-words font-semibold">
         {p.name || p.id}
         <small className="block text-quiet font-normal text-xs">
-          {p.id === "Founder" ? "Founder" : group(p.group)}
+          {p.groupName || p.designation || p.teamId}
         </small>
       </span>
     </span>
   );
 }
 export function GroupSelect({
+  groups,
   all,
   ...props
-}: Omit<React.ComponentProps<typeof Select>, "label"> & { all?: boolean }) {
-  const { data } = useWorkspace();
+}: Omit<React.ComponentProps<typeof Select>, "label"> & {
+  all?: boolean;
+  groups: { id: string; name: string }[];
+}) {
   return (
     <Select label="Group" name="group" required={!all} {...props}>
       <option value="">{all ? "All groups" : "Choose a group"}</option>
-      {data.groups.map((g) => (
+      {groups.map((g) => (
         <option key={g.id} value={g.id}>
           {g.name}
         </option>

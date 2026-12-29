@@ -1,6 +1,16 @@
 "use client";
-import { useState } from "react";
-import { useWorkspace, uid } from "@/lib/workspace";
+import { useRef, useState } from "react";
+import { useWorkspace } from "@/lib/workspace";
+import {
+  useSave,
+  useGroups,
+  usePeople,
+  usePhoto,
+  attendanceKeys,
+  type Profile,
+} from "@/lib/records";
+import { fileError } from "@/lib/file-validation";
+import { openFile, uploadWorkFile } from "@/lib/storage";
 import {
   Button,
   Input,
@@ -12,9 +22,12 @@ import {
   FileChip,
   EmptyState,
   useToast,
+  PersonAvatar,
 } from "@/components/ui";
-import { values, Tabs, Identity, GroupSelect } from "@/components/shared";
+import { values, Tabs, GroupSelect } from "@/components/shared";
+import { Problem, QueryState } from "@/components/ui/query-state";
 import { formatDate } from "@/lib/format";
+import { useUpdates, submitWork } from "./queries";
 function download(file: File) {
   const url = URL.createObjectURL(file);
   const a = document.createElement("a");
@@ -24,105 +37,153 @@ function download(file: File) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 function UpdateForm() {
-  const { me, data, patch, today } = useWorkspace();
+  const { me, today } = useWorkspace();
   const [files, set] = useState<File[]>([]);
   const [follow, toggle] = useState(false);
-  const [error, report] = useState("");
-  const toast = useToast();
+  const [progress, track] = useState<{ file: File; value: number }>();
+  const uploaded = useRef(
+    new WeakMap<File, { path: string; file_name: string }>(),
+  );
+  const { save, problem, report, busy } = useSave();
   return (
     <form
       className="panel stack"
       onSubmit={(e) => {
-        const f = values(e);
+        const form = e.currentTarget,
+          f = values(e);
         if (f.title.length < 3)
           return report("Add a title of at least 3 characters.");
         if (!f.note && !files.length)
           return report("Write a note or attach a PDF or Excel file.");
-        patch({
-          work: [
-            {
-              id: uid(),
-              title: f.title,
-              note: f.note,
-              files,
-              author: me.id,
-              day: today,
-              follow: f.follow || "",
-              names: f.names || "",
-            },
-            ...data.work,
-          ],
-        });
-        set([]);
-        report("");
-        toggle(false);
-        e.currentTarget.reset();
-        toast("Update added to this preview.");
+        if (f.follow && f.follow < today)
+          return report("Choose today or a later date.");
+        const issue = fileError(files);
+        if (issue) return report(issue);
+        void save(
+          async () => {
+            const attachments = [];
+            try {
+              for (const file of files) {
+                let stored = uploaded.current.get(file);
+                if (!stored) {
+                  track({ file, value: 0 });
+                  stored = await uploadWorkFile(file, me.id, today, (value) =>
+                    track({ file, value }),
+                  );
+                  uploaded.current.set(file, stored);
+                }
+                attachments.push(stored);
+              }
+              await submitWork(f, attachments);
+            } finally {
+              track(undefined);
+            }
+          },
+          ["updates", ...attendanceKeys],
+          "Work update submitted.",
+          () => {
+            set([]);
+            toggle(false);
+            form.reset();
+          },
+        );
       }}
     >
       <h2>Share a work update</h2>
-      <Input
-        label="Title"
-        name="title"
-        required
-        maxLength={120}
-        error={error.startsWith("Add") ? error : ""}
-      />
-      <Textarea
-        label="Note"
-        name="note"
-        rows={4}
-        error={error.startsWith("Write") ? error : ""}
-      />
-      <FileDrop files={files} onChange={set} />
-      {files.map((file, i) => (
-        <FileChip
-          name={file.name}
-          key={i}
-          onRemove={() => set(files.filter((_, j) => i !== j))}
-          onOpen={() => download(file)}
-        />
-      ))}
-      <Switch
-        label="Talk to someone again?"
-        checked={follow}
-        onCheckedChange={toggle}
-      />
-      {follow && (
-        <div className="pair">
-          <DatePicker
-            label="Follow-up date"
-            name="follow"
-            min={today}
-            required
+      <fieldset className="stack" disabled={busy}>
+        <Input label="Title" name="title" required maxLength={120} />
+        <Textarea label="Note" name="note" rows={4} />
+        <FileDrop files={files} disabled={busy} onChange={set} />
+        {files.map((file, i) => (
+          <FileChip
+            name={file.name}
+            key={i}
+            progress={progress?.file === file ? progress.value : undefined}
+            disabled={busy}
+            onRemove={() => set(files.filter((_, j) => i !== j))}
+            onOpen={() => download(file)}
           />
-          <Input label="Names" name="names" />
-        </div>
-      )}
-      <Button type="submit" className="justify-self-start">
-        Submit update
-      </Button>
+        ))}
+        <Switch
+          label="Talk to someone again?"
+          checked={follow}
+          onCheckedChange={toggle}
+        />
+        {follow && (
+          <div className="pair">
+            <DatePicker
+              label="Follow-up date"
+              name="follow"
+              min={today}
+              required
+            />
+            <Input label="Names" name="names" />
+          </div>
+        )}
+        <Problem message={problem} />
+        <Button type="submit" loading={busy} className="justify-self-start">
+          {problem && files.length ? "Retry submission" : "Submit update"}
+        </Button>
+      </fieldset>
     </form>
   );
 }
+function Attachment({ path, name }: { path: string; name: string }) {
+  const [busy, set] = useState(false);
+  const toast = useToast();
+  return (
+    <FileChip
+      name={busy ? "Opening…" : name}
+      disabled={busy}
+      onOpen={async () => {
+        set(true);
+        try {
+          await openFile(path);
+        } catch {
+          toast("Unable to open the file. Try again.");
+        } finally {
+          set(false);
+        }
+      }}
+    />
+  );
+}
+function Card({
+  p,
+  selected,
+  pick,
+}: {
+  p: Profile;
+  selected: boolean;
+  pick: () => void;
+}) {
+  const photo = usePhoto(p.avatar_path);
+  return (
+    <button
+      className="panel flex gap-3 items-center aria-pressed:border-cyan"
+      aria-pressed={selected}
+      onClick={pick}
+    >
+      <PersonAvatar name={p.full_name} src={photo.data} />
+      {p.full_name}
+    </button>
+  );
+}
 export function Updates({ groupId }: { groupId?: string }) {
-  const { me, data, founder, name, people } = useWorkspace();
+  const { me, founder } = useWorkspace();
   const [tab, change] = useState("My updates");
-  const [group, pick] = useState(groupId || "");
-  const [who, select] = useState("");
-  const [date, set] = useState("");
-  const [limit, more] = useState(20);
+  const [chosen, pick] = useState(""),
+    [who, select] = useState(""),
+    [date, set] = useState("");
   const mine = !founder && tab === "My updates";
-  const members = people.filter((p) =>
-    founder ? !group || p.group === group : !!me.group && p.group === me.group,
-  );
-  const list = data.work.filter(
-    (w) =>
-      (!date || w.day === date) &&
-      (mine
-        ? w.author === me.id
-        : (!who || w.author === who) && members.some((p) => p.id === w.author)),
-  );
+  const group = groupId || (founder ? chosen : mine ? "" : me.group);
+  const people = usePeople(),
+    groups = useGroups();
+  const enabled = founder || mine || !!group;
+  const q = useUpdates({ who: mine ? me.id : who, group, date }, enabled);
+  const members =
+    people.data?.filter((p) => !group || p.group_id === group) ?? [];
+  const list = q.data?.pages.flat() ?? [];
   return (
     <>
       {!founder && (
@@ -135,75 +196,102 @@ export function Updates({ groupId }: { groupId?: string }) {
           }}
         />
       )}
-      {!groupId && (founder || mine) && <UpdateForm />}
-      {(groupId || (!founder && !mine)) && (
+      <div hidden={!!groupId || (!founder && !mine)}>
+        {!groupId && <UpdateForm />}
+      </div>
+      {!mine &&
+      enabled &&
+      (!people.data || !groups.data || people.error || groups.error) ? (
+        <QueryState queries={[people, groups]} />
+      ) : (groupId || (!founder && !mine)) && enabled ? (
         <div className="grid gap-3 sm:grid-cols-2">
           {members.map((p) => (
-            <button
-              className="panel aria-pressed:border-cyan"
+            <Card
               key={p.id}
-              aria-pressed={who === p.id}
-              onClick={() => select(who === p.id ? "" : p.id)}
-            >
-              <Identity p={p} />
-            </button>
+              p={p}
+              selected={who === p.id}
+              pick={() => select(who === p.id ? "" : p.id)}
+            />
           ))}
         </div>
+      ) : (
+        founder &&
+        !groupId && (
+          <div className="flex flex-wrap gap-3">
+            <GroupSelect
+              groups={groups.data ?? []}
+              all
+              value={group}
+              onChange={(e) => {
+                pick(e.target.value);
+                select("");
+              }}
+            />
+            <Select
+              label="Person"
+              value={who}
+              onChange={(e) => select(e.target.value)}
+            >
+              <option value="">Everyone</option>
+              {members.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.full_name}
+                </option>
+              ))}
+            </Select>
+            <DatePicker
+              label="Date"
+              value={date}
+              onChange={(e) => set(e.target.value)}
+            />
+          </div>
+        )
       )}
-      {founder && !groupId && (
-        <div className="flex flex-wrap gap-3">
-          <GroupSelect
-            all
-            value={group}
-            onChange={(e) => {
-              pick(e.target.value);
-              select("");
-            }}
-          />
-          <Select
-            label="Person"
-            value={who}
-            onChange={(e) => select(e.target.value)}
-          >
-            <option value="">Everyone</option>
-            {members.map((p) => (
-              <option key={p.id} value={p.id}>
-                {name(p.id)}
-              </option>
-            ))}
-          </Select>
-          <DatePicker
-            label="Date"
-            value={date}
-            onChange={(e) => set(e.target.value)}
-          />
-        </div>
-      )}
-      {!list.length && <EmptyState title="No work updates" />}
-      {list.slice(0, limit).map((w, i) => (
-        <div key={w.id} className="stack">
-          {list[i - 1]?.day !== w.day && <h2>{formatDate(w.day)}</h2>}
-          <article className="panel stack">
-            <div className="subtle">{name(w.author)}</div>
-            <h2>{w.title}</h2>
-            <p className="whitespace-pre-wrap">{w.note}</p>
-            {w.files.map((file, j) => (
-              <FileChip
-                key={j}
-                name={file.name}
-                onOpen={() => download(file)}
-              />
-            ))}
-            {w.follow && (
-              <p className="text-waiting">
-                Follow up {formatDate(w.follow)} · {w.names}
-              </p>
+      {!enabled ? (
+        <EmptyState title="No group assigned">
+          Ask the founder to assign your group.
+        </EmptyState>
+      ) : q.error || !q.data ? (
+        <QueryState queries={[q]} />
+      ) : !list.length ? (
+        <EmptyState title="No work updates">
+          {mine
+            ? "Share your first update above."
+            : "Check another person or date."}
+        </EmptyState>
+      ) : (
+        list.map((w, i) => (
+          <div key={w.id} className="stack">
+            {list[i - 1]?.work_date !== w.work_date && (
+              <h2>{formatDate(w.work_date)}</h2>
             )}
-          </article>
-        </div>
-      ))}
-      {list.length > limit && (
-        <Button onClick={() => more(limit + 20)}>Load more</Button>
+            <article className="panel stack">
+              <div className="subtle">{w.profiles.full_name}</div>
+              <h2>{w.title}</h2>
+              <p className="whitespace-pre-wrap">{w.note}</p>
+              {w.work_files.map((file) => (
+                <Attachment
+                  key={file.path}
+                  name={file.file_name}
+                  path={file.path}
+                />
+              ))}
+              {w.follow_up_on && (
+                <p className="text-waiting">
+                  Follow up {formatDate(w.follow_up_on)} · {w.follow_up_note}
+                </p>
+              )}
+            </article>
+          </div>
+        ))
+      )}
+      {q.hasNextPage && (
+        <Button
+          loading={q.isFetchingNextPage}
+          onClick={() => q.fetchNextPage()}
+        >
+          Load more
+        </Button>
       )}
     </>
   );

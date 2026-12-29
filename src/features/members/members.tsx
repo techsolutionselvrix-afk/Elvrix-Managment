@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -38,6 +39,7 @@ function Directory() {
   const [reset, ask] = useState<Member>();
   const [access, show] = useState<Credentials>();
   const [error, report] = useState("");
+  const [sharing, setSharing] = useState(false);
   const [busy, wait] = useState(false);
   const lock = useRef(false);
   const toast = useToast();
@@ -71,7 +73,8 @@ function Directory() {
     }
   }
   function refresh() {
-    void client.invalidateQueries({ queryKey: ["people"] });
+    for (const key of ["people", "groups", "attendance", "updates"])
+      void client.invalidateQueries({ queryKey: [key] });
     void client.invalidateQueries({ queryKey: ["founder-dashboard"] });
   }
   if (!q.data)
@@ -85,6 +88,8 @@ function Directory() {
     groups.find((g) => g.id === id)?.name || "Ungrouped";
   const current = members.find((m) => m.id === edit);
   async function share() {
+    if (sharing) return;
+    setSharing(true);
     const url = location.origin + "/team/login";
     try {
       if (navigator.share) await navigator.share({ text: url });
@@ -94,6 +99,8 @@ function Directory() {
       }
     } catch {
       toast("Sharing cancelled or unavailable.");
+    } finally {
+      setSharing(false);
     }
   }
   const failed = "The member was not created. Try again.";
@@ -109,7 +116,9 @@ function Directory() {
       )}
       {!groups.length && (
         <EmptyState title="Create a group first">
-          A saved Supabase group is required for a login.
+          <Link className="action" href="/founder/groups">
+            Create a group
+          </Link>
         </EmptyState>
       )}
       <div className="flex flex-wrap gap-3 items-end">
@@ -135,7 +144,7 @@ function Directory() {
           Create team member
         </Button>
         {!!members.length && (
-          <Button variant="secondary" onClick={share}>
+          <Button loading={sharing} variant="secondary" onClick={share}>
             Share team link
           </Button>
         )}
@@ -184,6 +193,11 @@ function Directory() {
                 onClick={() =>
                   run(async () => {
                     await updateMember(p.id, { is_active: !p.is_active });
+                    toast(
+                      p.is_active
+                        ? "Member deactivated."
+                        : "Member reactivated.",
+                    );
                     refresh();
                   }, "Unable to update this member.")
                 }
@@ -228,6 +242,7 @@ function Directory() {
                     designation,
                     group_id: group,
                   });
+                if (edit !== "new") toast("Member updated.");
                 set("");
                 refresh();
               },
