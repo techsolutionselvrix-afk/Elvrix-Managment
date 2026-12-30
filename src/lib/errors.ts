@@ -38,14 +38,26 @@ export function errorMessage(
       .find(Boolean) ?? "Something went wrong. Try again in a minute."
   );
 }
+const aliases: Record<string, string> = {
+  FORBIDDEN: "42501",
+  GROUP_IN_USE: "23503",
+  DUPLICATE_GROUP: "23505",
+  DUPLICATE: "23505",
+  INVALID_PHOTO: "INVALID_PHOTO",
+};
 export function friendly(error: unknown) {
   if (
     (typeof navigator !== "undefined" && !navigator.onLine) ||
     (error instanceof TypeError && /fetch/i.test(error.message))
   )
     return errorMessage({ message: "Failed to fetch" });
-  // Messages from the API are already written for people.
-  if (error instanceof ApiFailure) return error.friendly;
+  if (error instanceof ApiFailure) {
+    // Keep the wording the screens always used; fall back to the API's sentence.
+    const code = aliases[error.code] ?? error.code;
+    if (code === "SITE_CLOSED" || Object.hasOwn(messages, code))
+      return errorMessage({ message: code });
+    return error.friendly;
+  }
   const e = error as { message?: string; code?: string };
   return errorMessage({ message: e?.message ?? "", code: e?.code });
 }

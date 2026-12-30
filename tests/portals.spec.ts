@@ -52,9 +52,6 @@ test("founder manages the company through the API", async ({ page }) => {
   await click(page, "Save attendance");
   await expect(page.getByText("Attendance updated.")).toBeVisible();
   expect(state.status[MEMBER]).toBe("present");
-  const download = page.waitForEvent("download");
-  await click(page, "Download month (CSV)");
-  expect((await download).suggestedFilename()).toMatch(/elvrix-attendance-\d{4}-\d{2}\.csv/);
 
   await nav(page, "Payments");
   await fill(page, "Amount (₹)", "1000.50");
@@ -114,4 +111,19 @@ test("member signs in with a Team ID, sets a password and submits work", async (
   await page.goto("/founder/payments");
   await page.waitForURL("**/team");
   expect(errors).toEqual([]);
+});
+
+test("proxy sends signed-out visitors to the right login before any page loads", async ({ request }) => {
+  for (const [path, login] of [
+    ["/founder", "/founder/login"],
+    ["/founder/payments", "/founder/login"],
+    ["/team", "/team/login"],
+    ["/team/updates", "/team/login"],
+  ]) {
+    const r = await request.get(path, { maxRedirects: 0 });
+    expect(r.status(), path).toBe(307);
+    expect(new URL(r.headers()["location"], "http://x").pathname).toBe(login);
+  }
+  for (const open of ["/founder/login", "/team/login", "/closed"])
+    expect((await request.get(open, { maxRedirects: 0 })).status(), open).toBe(200);
 });

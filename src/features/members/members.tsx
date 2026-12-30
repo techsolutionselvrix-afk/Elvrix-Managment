@@ -306,7 +306,11 @@ function Directory() {
                   const result = await resetMemberPassword(reset.id);
                   if (!result.ok)
                     return report(
-                      result.issue ?? "Unable to reset the password. Try again.",
+                      result.missingId
+                        ? "No Supabase Auth login found for " +
+                            result.missingId +
+                            ". No account was recreated."
+                        : "Unable to reset the password. Try again.",
                     );
                   show({
                     ...result,

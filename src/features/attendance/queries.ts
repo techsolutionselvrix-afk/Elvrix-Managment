@@ -76,14 +76,3 @@ export function correct(
     body: { user_id: who, day, status: status.toLowerCase(), reason },
   });
 }
-/** Downloads the month's attendance for everyone as a CSV file. */
-export async function downloadReport(month: string) {
-  const file = await api<Blob>("/v1/attendance/report", {
-    query: { month, format: "csv" },
-  });
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(file);
-  link.download = "elvrix-attendance-" + month + ".csv";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-}

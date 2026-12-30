@@ -41,8 +41,10 @@ and set their own password at first sign-in.
   checked in on sign-in and during the check-in window.
 - Files: uploads go to `POST /v1/updates/files` and `POST /v1/me/avatar`; downloads use
   five-minute signed links from `GET /v1/files/url`.
-- Founder extras: **Download month (CSV)** on Attendance exports everyone's monthly
-  attendance for Excel.
+- Route guard: `src/proxy.ts` runs before every portal page, checks the login with
+  Supabase and the role with `GET /v1/me`, and redirects exactly as `AccountGate` does.
+  Login pages and `/closed` stay public.
+- Brand: the transparent logo is in `public/brand/elvrix-logo.svg`.
 
 ## Checks
 

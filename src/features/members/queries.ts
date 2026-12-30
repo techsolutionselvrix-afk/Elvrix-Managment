@@ -44,13 +44,19 @@ export async function updateMember(
 }
 type Result =
   | { ok: true; teamId: string; password: string }
-  | { ok: false; issue?: string };
+  | { ok: false; missingId?: string; issue?: string };
 async function credential(task: Promise<{ team_id: string; password: string }>) {
   try {
     const r = await task;
     return { ok: true, teamId: r.team_id, password: r.password } as Result;
   } catch (e) {
-    return { ok: false, issue: e instanceof ApiFailure ? e.friendly : undefined } as Result;
+    if (!(e instanceof ApiFailure)) return { ok: false } as Result;
+    // The screens add their own sentence for a plain failure.
+    if (e.code === "AUTH_MISSING")
+      return { ok: false, missingId: e.friendly.match(/ELX-\d+/i)?.[0] } as Result;
+    if (["CREATE_FAILED", "RESET_FAILED", "UPSTREAM_ERROR"].includes(e.code))
+      return { ok: false } as Result;
+    return { ok: false, issue: e.friendly } as Result;
   }
 }
 export function createMember(input: {
