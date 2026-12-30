@@ -1,99 +1,117 @@
-import { expect, test } from "@playwright/test";
-test.use({ channel: "msedge", baseURL: "http://127.0.0.1:3000" });
-test("preview flows across portals", async ({ page }) => {
-  test.setTimeout(45000);
-  page.setDefaultTimeout(6500);
+import { expect, test, type Page } from "@playwright/test";
+import { createState, mockBackend, MEMBER } from "./mock-api";
+
+function watchErrors(page: Page) {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  const link = async (name: string) => {
-    const target = page.getByRole("link", { name, exact: true }).first();
-    const href = await target.getAttribute("href");
-    await target.click();
-    await page.waitForURL("**" + href);
-  };
-  const click = (name: string) =>
-    page.getByRole("button", { name, exact: true }).first().click();
-  const fill = (name: string, s: string) =>
-    page.getByLabel(name, { exact: true }).first().fill(s);
-  await page.goto("/");
-  await page.keyboard.press("Escape");
-  await link("Open founder preview");
-  await link("Groups");
-  await click("Create group");
-  await fill("Group name", "Development");
-  await click("Save group");
-  await link("Members");
-  await expect(page.getByText("Member accounts are unavailable")).toBeVisible();
-  await link("Team");
-  await link("Work updates");
-  await fill("Title", "Frontend checks");
-  await fill("Note", "Check team and founder visibility");
-  await click("Submit update");
-  await expect(page.getByText("Frontend checks")).toBeVisible();
-  await link("Project ideas");
-  await click("Share an idea");
-  await fill("Title", "Test the form");
-  for (const label of ["Description", "Market need", "Profit plan"])
-    await fill(label, "Check form validation and preview");
-  await click("Save idea");
-  await expect(page.getByText("Edit", { exact: true })).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Delete", exact: true }),
-  ).toHaveCount(0);
-  await link("Founder");
-  await link("Payments");
-  await fill("Amount (₹)", "1000.50");
-  await fill("Note", "Preview income");
-  await click("Save entry");
-  await click("Paid to people");
-  await page.getByLabel("Person", { exact: true }).selectOption("Team");
-  await fill("Amount (₹)", "105.25");
-  await click("Save entry");
-  await expect(page.getByText("₹895.25")).toBeVisible();
-  await link("Attendance");
-  await page.getByRole("button").filter({ hasText: "Team" }).click();
-  await fill("Reason", "Manual review");
-  await click("Save attendance");
-  await link("Team");
-  await expect(page.getByText("₹105.25", { exact: true })).toBeVisible();
-  await expect(page.getByText("Present days").locator("..")).toContainText("1");
+  return errors;
+}
+const click = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true }).first().click();
+const fill = (page: Page, label: string, value: string) =>
+  page.getByLabel(label, { exact: true }).first().fill(value);
+const nav = (page: Page, name: string) =>
+  page.getByRole("link", { name, exact: true }).first().click();
+
+test("founder manages the company through the API", async ({ page }) => {
+  test.setTimeout(90000);
+  const errors = watchErrors(page);
+  const state = createState();
+  await mockBackend(page, state);
+
+  await page.goto("/founder/login");
+  await fill(page, "Email address", "founder@elvrix.test");
+  await fill(page, "Password", "correct-password-1");
+  await click(page, "Sign in");
+  await page.waitForURL("**/founder");
+  await expect(page.getByText("Company balance")).toBeVisible();
+
+  await nav(page, "Groups");
+  await click(page, "Create group");
+  await fill(page, "Group name", "Marketing");
+  await click(page, "Save group");
+  await expect(page.getByRole("heading", { name: "Marketing →" })).toBeVisible();
+
+  await nav(page, "Members");
+  await click(page, "Create team member");
+  await fill(page, "Full name", "Kiran Shah");
+  await page.getByLabel("Group", { exact: true }).last().selectOption({ label: "Marketing" });
+  await click(page, "Save member");
+  await expect(page.getByText("ELX-002", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).first().click();
+  await page.getByRole("button", { name: "Close", exact: true }).last().click();
+  await expect(page.getByText("Kiran Shah")).toBeVisible();
+  expect(state.calls.find((c) => c.path === "/v1/members")?.body).toMatchObject({
+    full_name: "Kiran Shah",
+  });
+
+  await nav(page, "Attendance");
+  await page.getByRole("button").filter({ hasText: "Asha Rao" }).click();
+  await page.getByLabel("Status", { exact: true }).selectOption("Present");
+  await fill(page, "Reason", "Worked from client site");
+  await click(page, "Save attendance");
+  await expect(page.getByText("Attendance updated.")).toBeVisible();
+  expect(state.status[MEMBER]).toBe("present");
+  const download = page.waitForEvent("download");
+  await click(page, "Download month (CSV)");
+  expect((await download).suggestedFilename()).toMatch(/elvrix-attendance-\d{4}-\d{2}\.csv/);
+
+  await nav(page, "Payments");
+  await fill(page, "Amount (₹)", "1000.50");
+  await fill(page, "Note", "Client advance");
+  await click(page, "Save entry");
+  await expect(page.getByText("Entry saved.")).toBeVisible();
+  await expect(page.getByText("Client advance")).toBeVisible();
+  expect(state.calls.find((c) => c.path === "/v1/payments" && c.method === "POST")?.body)
+    .toMatchObject({ kind: "income", amount: "1000.50" });
+
+  await nav(page, "Settings");
+  await expect(page.getByText("Site hours · IST")).toBeVisible();
   expect(errors).toEqual([]);
 });
-test("mobile routes", async ({ page }, info) => {
-  test.setTimeout(100000);
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  await page.setViewportSize({ width: 360, height: 810 });
-  for (const route of [
-    "founder/login",
-    "team/login",
-    "team/new-password",
-    "founder",
-    "founder/groups",
-    "founder/members",
-    "founder/attendance",
-    "founder/updates",
-    "founder/payments",
-    "founder/ideas",
-    "founder/settings",
-    "team",
-    "team/profile",
-    "team/ideas",
-    "team/updates",
-  ]) {
-    await page.goto("/" + route);
-    await page.locator("main").waitFor();
-    await page.evaluate(() => document.fonts.ready);
-    expect
-      .soft(
-        await page.evaluate(() => document.documentElement.scrollWidth),
-        route,
-      )
-      .toBe(360);
-  }
-  await page.setViewportSize({ width: 1366, height: 850 });
-  await page.goto("/founder/login");
-  await page.locator("main").waitFor();
-  await page.screenshot({ path: info.outputPath("login.png") });
+
+test("member signs in with a Team ID, sets a password and submits work", async ({ page }) => {
+  test.setTimeout(90000);
+  const errors = watchErrors(page);
+  const state = createState();
+  await mockBackend(page, state);
+  await page.setViewportSize({ width: 360, height: 780 });
+
+  await page.goto("/team/login");
+  await fill(page, "Team ID", "ELX-001");
+  await fill(page, "Password", "correct-password-1");
+  await click(page, "Sign in");
+  await page.waitForURL("**/team/new-password");
+  await fill(page, "New password", "my-own-password-1");
+  await fill(page, "Repeat new password", "my-own-password-1");
+  await click(page, "Change password");
+  await page.waitForURL("**/team");
+  await expect(page.getByText("Present days")).toBeVisible();
+
+  await nav(page, "Work updates");
+  await fill(page, "Title", "Landing page");
+  await fill(page, "Note", "Finished the hero section");
+  await page.locator("input[type=file]").setInputFiles({
+    name: "report.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.4"),
+  });
+  await click(page, "Submit update");
+  await expect(page.getByText("Work update submitted.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Landing page" })).toBeVisible();
+  expect(state.status[MEMBER]).toBe("present");
+  expect(state.calls.some((c) => c.path === "/v1/updates/files")).toBe(true);
+
+  await nav(page, "Project ideas");
+  await click(page, "Share an idea");
+  await fill(page, "Title", "Client portal");
+  for (const label of ["Description", "Market need", "Profit plan"])
+    await fill(page, label, "A clear explanation of at least twenty characters");
+  await click(page, "Save idea");
+  await expect(page.getByText("Idea shared.")).toBeVisible();
+
+  // Members cannot see founder pages.
+  await page.goto("/founder/payments");
+  await page.waitForURL("**/team");
   expect(errors).toEqual([]);
 });

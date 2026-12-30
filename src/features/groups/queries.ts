@@ -1,24 +1,14 @@
-import { browser } from "@/lib/supabase/browser";
+import { api } from "@/lib/api";
 export async function saveGroup(
   name: string,
   description: string,
   id?: string,
 ) {
-  const groups = browser().from("groups");
-  const values = { name, description };
-  const r = await (
-    id ? groups.update(values).eq("id", id) : groups.insert(values)
-  )
-    .select("id")
-    .single();
-  if (r.error) throw r.error;
+  const body = { name, description: description || null };
+  await (id
+    ? api("/v1/groups/" + id, { method: "PATCH", body })
+    : api("/v1/groups", { method: "POST", body }));
 }
 export async function deleteGroup(id: string) {
-  const r = await browser()
-    .from("groups")
-    .delete()
-    .eq("id", id)
-    .select("id")
-    .single();
-  if (r.error) throw r.error;
+  await api("/v1/groups/" + id, { method: "DELETE" });
 }

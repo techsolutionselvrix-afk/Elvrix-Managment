@@ -1,68 +1,37 @@
-import { browser } from "./supabase/browser";
+"use client";
+import { api, upload } from "./api";
 import { types } from "./file-validation";
-import { uid } from "./workspace";
+type Stored = { path: string; file_name: string };
 export async function uploadWorkFile(
   file: File,
-  owner: string,
-  day: string,
   progress: (percent: number) => void,
 ) {
-  const extension = file.name
-    .split(".")
-    .pop()
-    ?.toLowerCase() as keyof typeof types;
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
   if (!Object.hasOwn(types, extension)) throw new Error("FILE_NOT_FOUND");
-  const path = owner + "/" + day + "/" + uid() + "." + extension;
-  const {
-    data: { session },
-  } = await browser().auth.getSession();
-  if (!session || session.user.id !== owner)
-    throw new Error("SESSION_REQUIRED");
-  const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!base || !key) throw new Error("SESSION_REQUIRED");
-  await new Promise<void>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", base + "/storage/v1/object/work-files/" + path);
-    xhr.setRequestHeader("Authorization", "Bearer " + session.access_token);
-    xhr.setRequestHeader("apikey", key);
-    xhr.setRequestHeader("Content-Type", types[extension]);
-    xhr.timeout = 120000;
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) progress(Math.round((e.loaded * 100) / e.total));
-    };
-    const fail = () => reject(new Error("FILE_NOT_FOUND"));
-    xhr.onerror = fail;
-    xhr.ontimeout = fail;
-    xhr.onabort = fail;
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) resolve();
-      else fail();
-    };
-    xhr.send(file);
-  });
-  return { path, file_name: file.name };
+  return upload<Stored>("/v1/updates/files", file, progress);
 }
 export async function openFile(path: string) {
-  const r = await browser()
-    .storage.from("work-files")
-    .createSignedUrl(path, 300);
-  if (r.error) throw r.error;
-  const link = document.createElement("a");
-  link.href = r.data.signedUrl;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  link.click();
+  // Open the tab first so pop-up blockers allow it, then point it at the link.
+  const tab = window.open("", "_blank");
+  try {
+    const { url } = await api<{ url: string }>("/v1/files/url", {
+      query: { bucket: "work-files", path },
+    });
+    if (tab) {
+      tab.opener = null;
+      tab.location.href = url;
+    } else window.location.assign(url);
+  } catch (e) {
+    tab?.close();
+    throw e;
+  }
 }
-export async function uploadPhoto(file: File, id: string) {
-  const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[
-    file.type
-  ];
-  if (!ext || file.size > 2097152) throw new Error("INVALID_PHOTO");
-  const path = id + "/" + uid() + "." + ext;
-  const r = await browser()
-    .storage.from("avatars")
-    .upload(path, file, { contentType: file.type });
-  if (r.error) throw r.error;
-  return path;
+export async function uploadPhoto(file: File) {
+  if (
+    !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
+    file.size > 2097152
+  )
+    throw new Error("INVALID_PHOTO");
+  const r = await upload<{ path: string }>("/v1/me/avatar", file);
+  return r.path;
 }

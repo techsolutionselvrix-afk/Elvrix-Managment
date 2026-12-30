@@ -15,12 +15,17 @@ import {
 } from "@/components/ui";
 import { values } from "@/components/shared";
 import { connected } from "@/lib/supabase/browser";
-import { createMember, resetMemberPassword } from "@/server/member-actions";
 import {
   MemberCredentialsDialog,
   type Credentials,
 } from "./member-credentials-dialog";
-import { useDirectory, updateMember, type Member } from "./queries";
+import {
+  useDirectory,
+  updateMember,
+  createMember,
+  resetMemberPassword,
+  type Member,
+} from "./queries";
 
 export function Members() {
   if (!connected)
@@ -301,11 +306,7 @@ function Directory() {
                   const result = await resetMemberPassword(reset.id);
                   if (!result.ok)
                     return report(
-                      result.missingId
-                        ? "No Supabase Auth login found for " +
-                            result.missingId +
-                            ". No account was recreated."
-                        : "Unable to reset the password. Try again.",
+                      result.issue ?? "Unable to reset the password. Try again.",
                     );
                   show({
                     ...result,

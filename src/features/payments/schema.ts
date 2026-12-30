@@ -27,29 +27,21 @@ export type Recipient = {
   group_name: string | null;
   is_active: boolean;
 };
-const cash = z.coerce.number().finite();
-export const stored = z.object({
+export const row = z.object({
   id: z.string(),
-  amount: cash,
+  kind: z.enum(["income", "expense", "payout"]),
+  amount: z.coerce.number().finite(),
+  day: z.string(),
   note: z.string().nullable(),
+  user_id: z.string().nullable(),
 });
-export const payout = stored.extend({
-  user_id: z.string(),
-  paid_on: z.string(),
-});
-export const transaction = stored.extend({
-  happened_on: z.string(),
-  kind: z.enum(["income", "expense"]),
-});
-export function fromRow(
-  row: z.infer<typeof payout> | z.infer<typeof transaction>,
-): Entry {
+export function fromRow(r: z.infer<typeof row>): Entry {
   return {
-    id: row.id,
-    amount: Math.round(row.amount * 100),
-    note: row.note ?? "",
-    ...("user_id" in row
-      ? { kind: "payout", day: row.paid_on, who: row.user_id }
-      : { kind: row.kind, day: row.happened_on, who: "" }),
+    id: r.id,
+    kind: r.kind,
+    amount: Math.round(r.amount * 100),
+    note: r.note ?? "",
+    day: r.day,
+    who: r.user_id ?? "",
   };
 }

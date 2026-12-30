@@ -37,7 +37,7 @@ function download(file: File) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 function UpdateForm() {
-  const { me, today } = useWorkspace();
+  const { today } = useWorkspace();
   const [files, set] = useState<File[]>([]);
   const [follow, toggle] = useState(false);
   const [progress, track] = useState<{ file: File; value: number }>();
@@ -67,7 +67,7 @@ function UpdateForm() {
                 let stored = uploaded.current.get(file);
                 if (!stored) {
                   track({ file, value: 0 });
-                  stored = await uploadWorkFile(file, me.id, today, (value) =>
+                  stored = await uploadWorkFile(file, (value) =>
                     track({ file, value }),
                   );
                   uploaded.current.set(file, stored);

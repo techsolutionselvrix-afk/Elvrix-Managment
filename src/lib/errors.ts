@@ -1,3 +1,4 @@
+import { ApiFailure } from "./api";
 const messages: Record<string, string> = {
   DUPLICATE_HOLIDAY: "A holiday already exists on that date.",
   DUPLICATE_ENTRY: "This entry already exists. Check the list before retrying.",
@@ -38,6 +39,13 @@ export function errorMessage(
   );
 }
 export function friendly(error: unknown) {
+  if (
+    (typeof navigator !== "undefined" && !navigator.onLine) ||
+    (error instanceof TypeError && /fetch/i.test(error.message))
+  )
+    return errorMessage({ message: "Failed to fetch" });
+  // Messages from the API are already written for people.
+  if (error instanceof ApiFailure) return error.friendly;
   const e = error as { message?: string; code?: string };
   return errorMessage({ message: e?.message ?? "", code: e?.code });
 }

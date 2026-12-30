@@ -1,5 +1,6 @@
 "use client";
-import { browser, rpc } from "@/lib/supabase/browser";
+import { browser } from "@/lib/supabase/browser";
+import { api, ApiFailure } from "@/lib/api";
 import { teamEmail } from "@/lib/team-email";
 import { z } from "zod";
 
@@ -14,51 +15,39 @@ const profile = z.object({
   phone: z.string().nullable(),
   avatar_path: z.string().nullable().optional(),
   group_id: z.string().nullable(),
-  groups: z.object({ name: z.string() }).nullish(),
+  group_name: z.string().nullable().optional(),
   joined_on: z.string(),
   is_active: z.boolean(),
 });
-export async function currentAccount() {
-  const client = browser();
+export type Account = z.infer<typeof profile> & {
+  groups?: { name: string } | null;
+};
+export async function currentAccount(): Promise<Account | "closed" | null> {
   const {
-    data: { user },
-    error,
-  } = await client.auth.getUser();
-  if (
-    error &&
-    error.name !== "AuthSessionMissingError" &&
-    error.status !== 401 &&
-    error.status !== 403
-  )
-    throw error;
-  if (error || !user) return null;
-  const result = await client
-    .from("profiles")
-    .select(
-      "id,role,team_id,must_change_password,full_name,designation,contact_email,phone,avatar_path,group_id,groups(name),joined_on,is_active",
-    )
-    .eq("id", user.id)
-    .maybeSingle();
-  if (result.error) throw result.error;
-  if (!result.data) {
-    const clock = await client.rpc("get_clock");
-    if (clock.error) throw clock.error;
-    if (clock.data?.is_open === false) {
+    data: { session },
+  } = await browser().auth.getSession();
+  if (!session) return null;
+  try {
+    const account = profile.parse(await api("/v1/me"));
+    return {
+      ...account,
+      groups: account.group_name ? { name: account.group_name } : null,
+    };
+  } catch (e) {
+    if (!(e instanceof ApiFailure)) throw e;
+    if (e.code === "SITE_CLOSED") {
       await signOut();
       return "closed";
     }
-    await signOut();
-    return null;
+    if (["SESSION_REQUIRED", "PROFILE_MISSING", "INACTIVE"].includes(e.code)) {
+      await signOut();
+      return null;
+    }
+    throw e;
   }
-  const account = profile.parse(result.data);
-  if (!account.is_active) {
-    await signOut();
-    return null;
-  }
-  return account;
 }
 export function checkIn() {
-  return rpc("check_in");
+  return api("/v1/me/check-in", { method: "POST" });
 }
 export async function signOut() {
   const { error } = await browser().auth.signOut({ scope: "local" });
@@ -73,14 +62,17 @@ export async function login(
   const email = team ? teamEmail(identifier) : identifier.trim();
   const { error } = await client.auth.signInWithPassword({ email, password });
   if (error) throw error;
-  const result = await client.rpc("check_in");
-  if (result.error?.message === "SITE_CLOSED") {
-    const clock = await client.rpc("get_clock");
-    await signOut();
-    if (clock.data?.is_open === false) return "/closed";
-    throw new Error("Inactive account");
+  try {
+    await checkIn();
+  } catch (e) {
+    if (e instanceof ApiFailure && e.code === "SITE_CLOSED") {
+      const clock = await api<{ is_open: boolean }>("/v1/clock", { auth: false });
+      await signOut();
+      if (clock.is_open === false) return "/closed";
+      throw new Error("Inactive account");
+    }
+    throw new Error("CHECK_IN_FAILED");
   }
-  if (result.error) throw new Error("CHECK_IN_FAILED");
   const account = await currentAccount();
   if (account === "closed") return "/closed";
   if (!account) throw new Error("Sign-in failed");
@@ -90,33 +82,22 @@ export async function login(
       ? "/founder"
       : "/team";
 }
+/** Returns a message to show, or null when the password was changed. */
 export async function savePassword(
   first: boolean,
   current: string,
   password: string,
 ) {
-  const client = browser();
-  const {
-    data: { user },
-    error,
-  } = await client.auth.getUser();
-  if (error || !user?.email) return "Please sign in again.";
-  if (!first) {
-    const verified = await client.auth.signInWithPassword({
-      email: user.email,
-      password: current,
+  try {
+    await api("/v1/me/password", {
+      method: "POST",
+      body: { current_password: first ? null : current, new_password: password },
     });
-    if (verified.error || verified.data.user?.id !== user.id)
-      return "The current password is incorrect.";
+    return null;
+  } catch (e) {
+    if (e instanceof ApiFailure) return e.friendly;
+    return "Password could not be changed. Try again.";
   }
-  const updated = await client.auth.updateUser({ password });
-  if (updated.error)
-    return updated.error.code === "same_password"
-      ? "Choose a different password."
-      : "Password could not be changed. Try again.";
-  return null;
 }
-export async function finishPassword() {
-  const result = await browser().rpc("password_changed");
-  if (result.error) throw result.error;
-}
+/** The API marks the password as changed in the same call. */
+export async function finishPassword() {}

@@ -28,7 +28,16 @@ import {
   useSettings,
 } from "@/lib/records";
 import { QueryState } from "@/components/ui/query-state";
-import { statusOf, useDay, useMonth, useHistory, correct } from "./queries";
+import {
+  statusOf,
+  useDay,
+  useMonth,
+  useHistory,
+  correct,
+  downloadReport,
+} from "./queries";
+import { useToast } from "@/components/ui";
+import { friendly } from "@/lib/errors";
 export function Today() {
   const { working } = useWorkspace(),
     q = useFounder();
@@ -220,6 +229,8 @@ export function Attendance() {
     history = useHistory(who),
     people = usePeople();
   const { busy, save, report, problem } = useSave();
+  const toast = useToast();
+  const [exporting, exportWait] = useState(false);
   const close = () => {
     if (!busy) {
       select("");
@@ -237,13 +248,29 @@ export function Attendance() {
       transition={{ duration: 0.35 }}
       className="stack"
     >
-      <div className="w-fit">
+      <div className="flex flex-wrap items-end gap-3">
         <DatePicker
           label="Attendance date"
           max={today}
           value={day}
           onChange={(e) => set(e.target.value <= today ? e.target.value : "")}
         />
+        <Button
+          variant="secondary"
+          loading={exporting}
+          onClick={async () => {
+            exportWait(true);
+            try {
+              await downloadReport(day.slice(0, 7));
+            } catch (e) {
+              toast(friendly(e));
+            } finally {
+              exportWait(false);
+            }
+          }}
+        >
+          Download month (CSV)
+        </Button>
       </div>
       <div className="flex flex-wrap gap-2">
         {["All", ...Object.keys(statuses)].map((s) => (

@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { z } from "zod";
-import { browser, rpc } from "@/lib/supabase/browser";
+import { api } from "@/lib/api";
 import { refresh } from "@/lib/records";
 const row = z.object({
   id: z.string(),
@@ -16,6 +16,10 @@ const row = z.object({
     group_id: z.string().nullable(),
   }),
 });
+const page = z.object({
+  items: row.array(),
+  next_offset: z.number().nullable(),
+});
 export function useUpdates(
   filters: { group: string; who: string; date: string },
   enabled: boolean,
@@ -25,35 +29,36 @@ export function useUpdates(
     enabled,
     queryKey: ["updates", filters],
     initialPageParam: 0,
-    queryFn: async ({ pageParam }) => {
-      let query = browser()
-        .from("work_updates")
-        .select(
-          "id,work_date,title,note,follow_up_on,follow_up_note,work_files(path,file_name),profiles!inner(full_name,avatar_path,group_id)",
-        );
-      if (filters.who) query = query.eq("user_id", filters.who);
-      if (filters.group) query = query.eq("profiles.group_id", filters.group);
-      if (filters.date) query = query.eq("work_date", filters.date);
-      const r = await query
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false })
-        .range(pageParam, pageParam + 19);
-      if (r.error) throw r.error;
-      return row.array().parse(r.data);
-    },
-    getNextPageParam: (batch, pages) =>
-      batch.length === 20 ? pages.length * 20 : undefined,
+    queryFn: async ({ pageParam }) =>
+      page.parse(
+        await api("/v1/updates", {
+          query: {
+            who: filters.who,
+            group: filters.group,
+            date: filters.date,
+            offset: pageParam,
+          },
+        }),
+      ),
+    getNextPageParam: (last) => last.next_offset ?? undefined,
+    select: (data) => ({
+      ...data,
+      pages: data.pages.map((p) => p.items),
+    }),
   });
 }
 export function submitWork(
   f: Record<string, string>,
   files: { path: string; file_name: string }[],
 ) {
-  return rpc("submit_work_update", {
-    p_title: f.title,
-    p_note: f.note || null,
-    p_follow_up_on: f.follow || null,
-    p_follow_up_note: f.names || null,
-    p_files: files,
+  return api("/v1/updates", {
+    method: "POST",
+    body: {
+      title: f.title,
+      note: f.note || null,
+      follow_up_on: f.follow || null,
+      follow_up_note: f.names || null,
+      files,
+    },
   });
 }

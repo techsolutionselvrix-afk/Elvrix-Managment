@@ -115,7 +115,7 @@ export function Profile() {
           if (!f.name) return report("Enter your name.");
           const form = e.currentTarget;
           void save(
-            () => saveProfile(me.id, f, file, me.avatarPath),
+            () => saveProfile(f, file, me.avatarPath),
             ["me", "people", "updates", "attendance"],
             "Profile saved.",
             () => {

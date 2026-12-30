@@ -1,7 +1,7 @@
 "use client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useRef } from "react";
-import { browser, rpc } from "./supabase/browser";
+import { api } from "./api";
 import { z } from "zod";
 import { friendly } from "./errors";
 import { useToast } from "@/components/ui/toast-provider";
@@ -31,37 +31,14 @@ export function useGroups() {
   return useQuery({
     ...refresh,
     queryKey: ["groups"],
-    queryFn: async () => {
-      const r = await browser()
-        .from("groups")
-        .select("id,name,description")
-        .order("name");
-      if (r.error) throw r.error;
-      return group.array().parse(r.data);
-    },
+    queryFn: async () => group.array().parse(await api("/v1/groups")),
   });
 }
 export function usePeople() {
   return useQuery({
     ...refresh,
     queryKey: ["people", {}],
-    queryFn: async () => {
-      const rows: Profile[] = [];
-      for (;;) {
-        const r = await browser()
-          .from("profiles")
-          .select(
-            "id,full_name,team_id,designation,is_active,role,group_id,avatar_path",
-          )
-          .order("full_name")
-          .order("id")
-          .range(rows.length, rows.length + 499);
-        if (r.error) throw r.error;
-        const batch = profile.array().parse(r.data);
-        rows.push(...batch);
-        if (batch.length < 500) return rows;
-      }
-    },
+    queryFn: async () => profile.array().parse(await api("/v1/people")),
   });
 }
 export const cash = z.coerce.number().finite();
@@ -90,7 +67,7 @@ export function useFounder(enabled = true) {
     enabled,
     queryKey: ["founder-dashboard"],
     refetchInterval: 30000,
-    queryFn: async () => founderData.parse(await rpc("founder_dashboard")),
+    queryFn: async () => founderData.parse(await api("/v1/founder/dashboard")),
   });
 }
 export function useMember(enabled = true) {
@@ -99,7 +76,7 @@ export function useMember(enabled = true) {
     enabled,
     queryKey: ["my-dashboard"],
     refetchInterval: 60000,
-    queryFn: async () => memberData.parse(await rpc("my_dashboard")),
+    queryFn: async () => memberData.parse(await api("/v1/me/dashboard")),
   });
 }
 export const dashboards = ["my-dashboard", "founder-dashboard"];
@@ -153,11 +130,10 @@ export function usePhoto(path?: string | null) {
     retry: 1,
     queryFn: async () => {
       if (!path) return "";
-      const r = await browser()
-        .storage.from("avatars")
-        .createSignedUrl(path, 300);
-      if (r.error) throw r.error;
-      return r.data.signedUrl;
+      const r = await api<{ url: string }>("/v1/files/url", {
+        query: { bucket: "avatars", path },
+      });
+      return r.url;
     },
   });
 }
@@ -167,12 +143,7 @@ export function useSettings(enabled = true) {
     enabled,
     queryKey: ["settings"],
     queryFn: async () => {
-      const r = await browser()
-        .from("settings")
-        .select("*")
-        .eq("id", true)
-        .single();
-      if (r.error) throw r.error;
+      const data = await api("/v1/settings");
       return z
         .object({
           site_open: z.string(),
@@ -183,7 +154,7 @@ export function useSettings(enabled = true) {
           working_days: z.array(z.number()),
           idea_cycle_days: z.number(),
         })
-        .parse(r.data);
+        .parse(data);
     },
   });
 }
@@ -191,15 +162,9 @@ export function useHolidays() {
   return useQuery({
     ...refresh,
     queryKey: ["holidays"],
-    queryFn: async () => {
-      const r = await browser()
-        .from("holidays")
-        .select("day,name")
-        .order("day");
-      if (r.error) throw r.error;
-      return z
+    queryFn: async () =>
+      z
         .array(z.object({ day: z.string(), name: z.string() }))
-        .parse(r.data);
-    },
+        .parse(await api("/v1/holidays")),
   });
 }

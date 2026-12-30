@@ -1,46 +1,35 @@
 "use client";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { browser } from "@/lib/supabase/browser";
+import { z } from "zod";
+import { api, ApiFailure } from "@/lib/api";
 import { refresh } from "@/lib/records";
-import { fromRow, payout, transaction, type Entry, type Kind } from "./schema";
+import { fromRow, row, type Entry, type Kind } from "./schema";
 export const keys = [
   "payouts",
   "transactions",
   "founder-dashboard",
   "my-dashboard",
 ];
-const size = 20;
-async function readRows(
-  kind: Kind,
-  month: string,
-  offset: number,
-  who?: string,
-) {
-  const payment = kind === "payout";
-  const column = payment ? "paid_on" : "happened_on";
-  let query = browser()
-    .from(payment ? "payouts" : "company_transactions")
-    .select("*", { count: "exact" });
-  if (who) query = query.eq("user_id", who);
-  if (!payment) query = query.eq("kind", kind);
-  if (month) {
-    const [year, m] = month.split("-").map(Number);
-    const next = new Date(Date.UTC(year, m, 1)).toISOString().slice(0, 10);
-    query = query.gte(column, month + "-01").lt(column, next);
-  }
-  const { data, error, count } = await query
-    .order(column, { ascending: false })
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .range(offset, offset + size - 1);
-  if (error) throw error;
-  const rows = (
-    payment ? payout.array().parse(data) : transaction.array().parse(data)
-  ).map(fromRow);
-  return {
-    rows,
-    next: offset + size < (count ?? 0) ? offset + size : undefined,
-  };
+const page = z.object({
+  items: row.array(),
+  next_offset: z.number().nullable(),
+});
+async function readRows(kind: Kind, month: string, offset: number, who?: string) {
+  // A member reads their own payouts; the founder reads the ledger.
+  const data = page.parse(
+    who
+      ? await api("/v1/me/payouts", { query: { offset } }).then((d) => ({
+          ...(d as { next_offset: number | null }),
+          items: (d as { items: Record<string, unknown>[] }).items.map((i) => ({
+            ...i,
+            kind: "payout",
+            day: i.paid_on,
+            user_id: who,
+          })),
+        }))
+      : await api("/v1/payments", { query: { kind, month, offset } }),
+  );
+  return { rows: data.items.map(fromRow), next: data.next_offset ?? undefined };
 }
 export function useRows(kind: Kind, month: string, who?: string) {
   const queryKey = who
@@ -60,46 +49,24 @@ export function useRows(kind: Kind, month: string, who?: string) {
   return { ...q, rows };
 }
 
-export async function write(action: "add" | "edit" | "delete", row: Entry) {
-  const table = browser().from(
-    row.kind === "payout" ? "payouts" : "company_transactions",
-  );
-  const common = { amount: row.amount / 100, note: row.note || null };
-  const values =
-    row.kind === "payout"
-      ? { ...common, user_id: row.who, paid_on: row.day }
-      : { ...common, kind: row.kind, happened_on: row.day };
-  const query =
-    action === "delete"
-      ? table.delete().eq("id", row.id)
-      : action === "edit"
-        ? table.update(values).eq("id", row.id)
-        : table.insert({ id: row.id, ...values });
-  const { error } = await query.select("id").single();
-  if (error) {
-    if (action === "add" && error.code === "23505") {
-      const previous = await browser()
-        .from(row.kind === "payout" ? "payouts" : "company_transactions")
-        .select("*")
-        .eq("id", row.id)
-        .single();
-      if (!previous.error) {
-        const saved = fromRow(
-          row.kind === "payout"
-            ? payout.parse(previous.data)
-            : transaction.parse(previous.data),
-        );
-        if (
-          saved.amount === row.amount &&
-          saved.day === row.day &&
-          saved.note === row.note &&
-          saved.kind === row.kind &&
-          saved.who === row.who
-        )
-          return;
-      }
+export async function write(action: "add" | "edit" | "delete", entry: Entry) {
+  if (action === "delete")
+    return api("/v1/payments/" + entry.kind + "/" + entry.id, { method: "DELETE" });
+  const body = {
+    id: action === "add" ? entry.id : undefined,
+    kind: entry.kind,
+    amount: (entry.amount / 100).toFixed(2),
+    day: entry.day,
+    note: entry.note || null,
+    user_id: entry.kind === "payout" ? entry.who : null,
+  };
+  try {
+    await (action === "add"
+      ? api("/v1/payments", { method: "POST", body })
+      : api("/v1/payments/" + entry.kind + "/" + entry.id, { method: "PATCH", body }));
+  } catch (e) {
+    if (e instanceof ApiFailure && e.code === "DUPLICATE_ENTRY")
       throw new Error("DUPLICATE_ENTRY");
-    }
-    throw error;
+    throw e;
   }
 }

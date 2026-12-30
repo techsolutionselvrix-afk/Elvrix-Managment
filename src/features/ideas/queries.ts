@@ -1,7 +1,7 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
-import { browser, rpc } from "@/lib/supabase/browser";
+import { api } from "@/lib/api";
 import { refresh } from "@/lib/records";
 import { indiaDay } from "@/lib/format";
 const idea = z.object({
@@ -21,7 +21,9 @@ export function useIdeas(tab: string) {
     queryFn: async () =>
       idea
         .array()
-        .parse(await rpc("list_ideas", { p_only_founder: tab === "Founder" }))
+        .parse(
+          await api("/v1/ideas", { query: { only_founder: tab === "Founder" } }),
+        )
         .map((i) => ({
           id: i.id,
           title: i.title,
@@ -43,18 +45,13 @@ export async function writeIdea(
     profit: string;
   },
 ) {
-  const table = browser().from("project_ideas");
   const body = values && {
     title: values.title,
     description: values.description,
     market_need: values.market,
     profit_plan: values.profit,
   };
-  const q = !body
-    ? table.delete().eq("id", id)
-    : id
-      ? table.update(body).eq("id", id)
-      : table.insert(body);
-  const result = await q.select("id").single();
-  if (result.error) throw result.error;
+  if (!body) await api("/v1/ideas/" + id, { method: "DELETE" });
+  else if (id) await api("/v1/ideas/" + id, { method: "PATCH", body });
+  else await api("/v1/ideas", { method: "POST", body });
 }

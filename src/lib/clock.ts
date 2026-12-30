@@ -2,7 +2,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import { indiaDay } from "./format";
-import { connected, rpc } from "./supabase/browser";
+import { connected } from "./supabase/browser";
+import { api } from "./api";
 import { z } from "zod";
 const hour = z
   .string()
@@ -24,7 +25,7 @@ const display = new Intl.DateTimeFormat("en-GB", {
   minute: "2-digit",
 });
 async function sync() {
-  const data = schema.parse(await rpc("get_clock"));
+  const data = schema.parse(await api("/v1/clock", { auth: false }));
   const epoch = Date.parse(data.now);
   if (!Number.isFinite(epoch)) throw new Error("CLOCK_UNAVAILABLE");
   return { ...data, epoch, start: performance.now() };

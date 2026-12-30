@@ -1,35 +1,35 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
-import { browser } from "@/lib/supabase/browser";
+import { api, ApiFailure } from "@/lib/api";
 const group = z.object({ id: z.string(), name: z.string() });
 const member = z.object({
   id: z.string(),
   team_id: z.string(),
   full_name: z.string(),
   designation: z.string().nullable(),
-  group_id: z.string(),
+  group_id: z.string().nullable(),
   is_active: z.boolean(),
+  role: z.string(),
 });
-export type Member = z.infer<typeof member>;
+export type Member = z.infer<typeof member> & { group_id: string };
 export function useDirectory() {
   return useQuery({
     queryKey: ["people", { role: "member" }],
     refetchOnWindowFocus: "always",
     retry: 1,
     queryFn: async () => {
-      const [groups, members] = await Promise.all([
-        browser().from("groups").select("id,name").order("name"),
-        browser()
-          .from("profiles")
-          .select("id,team_id,full_name,designation,group_id,is_active")
-          .eq("role", "member")
-          .order("team_id"),
+      const [groups, people] = await Promise.all([
+        api("/v1/groups"),
+        api("/v1/people"),
       ]);
-      if (groups.error || members.error) throw groups.error || members.error;
       return {
-        groups: group.array().parse(groups.data),
-        members: member.array().parse(members.data),
+        groups: group.array().parse(groups),
+        members: member
+          .array()
+          .parse(people)
+          .filter((p): p is Member => p.role === "member")
+          .sort((a, b) => a.team_id.localeCompare(b.team_id)),
       };
     },
   });
@@ -40,12 +40,37 @@ export async function updateMember(
     | { full_name: string; designation: string; group_id: string }
     | { is_active: boolean },
 ) {
-  const { error } = await browser()
-    .from("profiles")
-    .update(changes)
-    .eq("id", id)
-    .eq("role", "member")
-    .select("id")
-    .single();
-  if (error) throw error;
+  await api("/v1/members/" + id, { method: "PATCH", body: changes });
+}
+type Result =
+  | { ok: true; teamId: string; password: string }
+  | { ok: false; issue?: string };
+async function credential(task: Promise<{ team_id: string; password: string }>) {
+  try {
+    const r = await task;
+    return { ok: true, teamId: r.team_id, password: r.password } as Result;
+  } catch (e) {
+    return { ok: false, issue: e instanceof ApiFailure ? e.friendly : undefined } as Result;
+  }
+}
+export function createMember(input: {
+  name: string;
+  designation: string;
+  group: string;
+}) {
+  return credential(
+    api("/v1/members", {
+      method: "POST",
+      body: {
+        full_name: input.name,
+        designation: input.designation || null,
+        group_id: input.group,
+      },
+    }),
+  );
+}
+export function resetMemberPassword(id: string) {
+  return credential(
+    api("/v1/members/" + id + "/reset-password", { method: "POST" }),
+  );
 }
