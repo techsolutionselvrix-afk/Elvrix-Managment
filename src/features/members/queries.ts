@@ -11,6 +11,9 @@ const member = z.object({
   group_id: z.string().nullable(),
   is_active: z.boolean(),
   role: z.string(),
+  avatar_path: z.string().nullable(),
+  contact_email: z.string().nullable(),
+  phone: z.string().nullable(),
 });
 export type Member = z.infer<typeof member> & { group_id: string };
 export function useDirectory() {
@@ -37,7 +40,13 @@ export function useDirectory() {
 export async function updateMember(
   id: string,
   changes:
-    | { full_name: string; designation: string; group_id: string }
+    | {
+        full_name: string;
+        designation: string;
+        group_id: string;
+        contact_email: string;
+        phone: string;
+      }
     | { is_active: boolean },
 ) {
   await api("/v1/members/" + id, { method: "PATCH", body: changes });

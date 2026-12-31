@@ -36,7 +36,7 @@ const links = [
   ["profile", "Profile", User],
 ] as const;
 export function Portal({ children }: { children: React.ReactNode }) {
-  const { founder, now, me, hours, today } = useWorkspace();
+  const { founder, now, me, hours, today, time, working } = useWorkspace();
   const [open, set] = useState(false);
   const [leaving, leave] = useState(false);
   const toast = useToast();
@@ -106,12 +106,18 @@ export function Portal({ children }: { children: React.ReactNode }) {
         ? "Submit your work before " +
           hours.finalize_at +
           " to confirm attendance"
-        : "";
+        : !founder &&
+            working &&
+            member.data?.today_status === "not_marked" &&
+            time >= hours.checkin_start &&
+            time < hours.checkin_end
+          ? "Check in on your dashboard before " + hours.checkin_end
+          : "";
   return (
     <div className={founder ? "founder-shell" : "team-shell"}>
       <aside
         className={
-          "fixed inset-y-0 left-0 flex-col w-60 p-4 overflow-auto bg-surface/60 border-r border-raised hidden " +
+          "fixed inset-y-0 left-[env(safe-area-inset-left)] flex-col w-60 p-4 overflow-auto bg-surface/60 border-r border-raised hidden " +
           (founder ? "sm:flex sm:max-lg:w-20 sm:max-lg:px-2" : "lg:flex")
         }
       >
@@ -120,7 +126,7 @@ export function Portal({ children }: { children: React.ReactNode }) {
       {!founder && (
         <nav
           className={
-            "fixed inset-x-0 bottom-0 z-10 lg:hidden bg-surface border-t border-raised grid py-2 " +
+            "fixed inset-x-0 bottom-0 z-10 lg:hidden bg-surface border-t border-raised grid pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] " +
             "grid-cols-4"
           }
         >

@@ -16,7 +16,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {children}
       <div
         role="status"
-        className="fixed bottom-5 right-5 left-5 sm:left-auto z-50"
+        className="fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] lg:bottom-5 right-5 left-5 sm:left-auto z-50"
       >
         {toast && (
           <div className="flex items-center gap-4 rounded-control border border-cyan/40 bg-surface shadow-xl pl-4">

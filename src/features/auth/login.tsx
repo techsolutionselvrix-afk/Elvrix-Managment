@@ -6,6 +6,7 @@ import { ArrowRight, Clock3 } from "lucide-react";
 import { Input, Button } from "@/components/ui";
 import { Mark, Password, Tabs } from "@/components/shared";
 import { useClock } from "@/lib/clock";
+import { skipNextOpening } from "@/components/motion/opening";
 import { currentAccount } from "./queries";
 import { useQuery } from "@tanstack/react-query";
 import { formatTime, formatDate } from "@/lib/format";
@@ -140,11 +141,12 @@ export function Login({ team = false }: { team?: boolean }) {
                   String(fields.get("password")),
                 );
                 form.reset();
+                skipNextOpening();
                 window.location.replace(destination);
               } catch (e) {
                 show(
-                  (e as Error).message === "CHECK_IN_FAILED"
-                    ? "Check-in failed. Try again."
+                  (e as Error).message === "ACCOUNT_CHECK_FAILED"
+                    ? "Unable to check your account. Try again."
                     : team
                       ? "Incorrect Team ID or password."
                       : "Incorrect email or password.",

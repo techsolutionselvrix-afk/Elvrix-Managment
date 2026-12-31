@@ -25,6 +25,8 @@ const profile = z.object({
   role: z.enum(["founder", "member"]),
   group_id: z.string().nullable(),
   avatar_path: z.string().nullable(),
+  contact_email: z.string().nullable(),
+  phone: z.string().nullable(),
 });
 export type Profile = z.infer<typeof profile>;
 export function useGroups() {
@@ -54,6 +56,7 @@ const founderData = z.object({
 });
 const memberData = z.object({
   today_status: z.string(),
+  checked_in_at: z.string().nullable(),
   received: cash,
   present_days: z.number(),
   absent_days: z.number(),

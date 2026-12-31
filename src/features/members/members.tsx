@@ -14,6 +14,11 @@ import {
   useToast,
 } from "@/components/ui";
 import { values } from "@/components/shared";
+import { Contact } from "@/components/contact";
+import { usePhoto } from "@/lib/records";
+import { uploadPhoto } from "@/lib/storage";
+import { ApiFailure } from "@/lib/api";
+import { friendly } from "@/lib/errors";
 import { connected } from "@/lib/supabase/browser";
 import {
   MemberCredentialsDialog,
@@ -35,6 +40,10 @@ export function Members() {
       </EmptyState>
     );
   return <Directory />;
+}
+function Photo({ of: p }: { of: Member }) {
+  const photo = usePhoto(p.avatar_path);
+  return <PersonAvatar name={p.full_name} src={photo.data} />;
 }
 function Directory() {
   const q = useDirectory();
@@ -70,8 +79,12 @@ function Directory() {
     report("");
     try {
       await task();
-    } catch {
-      report(message);
+    } catch (e) {
+      // Say what to correct when the details themselves were refused.
+      const fixable =
+        (e instanceof ApiFailure && e.status === 422) ||
+        (e as Error)?.message === "INVALID_PHOTO";
+      report(fixable ? friendly(e) : message);
     } finally {
       lock.current = false;
       wait(false);
@@ -163,13 +176,14 @@ function Directory() {
             key={p.id}
             className="panel flex flex-wrap items-center gap-3"
           >
-            <PersonAvatar name={p.full_name} />
-            <div>
+            <Photo of={p} />
+            <div className="min-w-0">
               <strong>{p.full_name}</strong>
               <p className="subtle">
                 {p.team_id} · {groupName(p.group_id)} · {p.designation} ·{" "}
                 {p.is_active ? "Active" : "Inactive"}
               </p>
+              <Contact email={p.contact_email} phone={p.phone} />
             </div>
             <div className="flex flex-wrap ml-auto gap-2">
               <Button
@@ -221,7 +235,10 @@ function Directory() {
           key={edit}
           className="stack"
           onSubmit={(e) => {
-            const { name, designation, group } = values(e);
+            const { name, designation, group, email, phone } = values(e);
+            const photo = e.currentTarget.querySelector<HTMLInputElement>(
+              "input[type=file]",
+            )?.files?.[0];
             if (name.length < 2) return report("Use 2 to 80 characters.");
             void run(
               async () => {
@@ -241,12 +258,16 @@ function Directory() {
                     group: groupName(group),
                     reset: false,
                   });
-                } else
+                } else {
                   await updateMember(edit, {
                     full_name: name,
                     designation,
                     group_id: group,
+                    contact_email: email,
+                    phone,
                   });
+                  if (photo) await uploadPhoto(photo, edit);
+                }
                 if (edit !== "new") toast("Member updated.");
                 set("");
                 refresh();
@@ -281,6 +302,29 @@ function Directory() {
                 </option>
               ))}
             </Select>
+            {current && (
+              <>
+                <Input
+                  label="Email"
+                  name="email"
+                  type="email"
+                  defaultValue={current.contact_email || ""}
+                />
+                <Input
+                  label="Phone"
+                  name="phone"
+                  type="tel"
+                  maxLength={20}
+                  defaultValue={current.phone || ""}
+                />
+                <Input
+                  label="Photo"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  help="JPEG, PNG or WebP up to 2 MB"
+                />
+              </>
+            )}
             {edit && problem}
             <Button type="submit" loading={busy}>
               Save member

@@ -47,7 +47,7 @@ export async function currentAccount(): Promise<Account | "closed" | null> {
   }
 }
 export function checkIn() {
-  return api("/v1/me/check-in", { method: "POST" });
+  return api<{ status: string }>("/v1/me/check-in", { method: "POST" });
 }
 export async function signOut() {
   const { error } = await browser().auth.signOut({ scope: "local" });
@@ -62,18 +62,9 @@ export async function login(
   const email = team ? teamEmail(identifier) : identifier.trim();
   const { error } = await client.auth.signInWithPassword({ email, password });
   if (error) throw error;
-  try {
-    await checkIn();
-  } catch (e) {
-    if (e instanceof ApiFailure && e.code === "SITE_CLOSED") {
-      const clock = await api<{ is_open: boolean }>("/v1/clock", { auth: false });
-      await signOut();
-      if (clock.is_open === false) return "/closed";
-      throw new Error("Inactive account");
-    }
-    throw new Error("CHECK_IN_FAILED");
-  }
-  const account = await currentAccount();
+  const account = await currentAccount().catch(() => {
+    throw new Error("ACCOUNT_CHECK_FAILED");
+  });
   if (account === "closed") return "/closed";
   if (!account) throw new Error("Sign-in failed");
   return account.must_change_password

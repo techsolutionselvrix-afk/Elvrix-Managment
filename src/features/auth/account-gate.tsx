@@ -30,7 +30,10 @@ export function AccountGate({ children }: { children: React.ReactNode }) {
   const client = useQueryClient();
   const { clock, error, refetch } = useClock();
   const profile = q.data && q.data !== "closed" ? q.data : null;
-  const photo = usePhoto(profile?.avatar_path);
+  // Nothing but the password page opens before the first password change.
+  const photo = usePhoto(
+    profile?.must_change_password ? null : profile?.avatar_path,
+  );
   const account =
     profile?.role === "member" && clock && !clock.open ? "closed" : q.data;
   const last = useRef("");
@@ -75,7 +78,9 @@ export function AccountGate({ children }: { children: React.ReactNode }) {
             : "final";
     const key = [profile.id, today, phase, hours.checkin_start].join("/");
     if (last.current === key) return;
-    const check = !last.current || phase === "window";
+    // Only the founder is checked in automatically. Members press Check in.
+    const check =
+      profile.role === "founder" && (!last.current || phase === "window");
     last.current = key;
     const refresh = () => {
       for (const k of attendanceKeys)

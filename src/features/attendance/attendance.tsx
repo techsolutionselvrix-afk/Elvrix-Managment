@@ -27,7 +27,9 @@ import {
   useHolidays,
   useSettings,
 } from "@/lib/records";
-import { QueryState } from "@/components/ui/query-state";
+import { Problem, QueryState } from "@/components/ui/query-state";
+import { ApiFailure } from "@/lib/api";
+import { checkIn } from "@/features/auth/queries";
 import { statusOf, useDay, useMonth, useHistory, correct } from "./queries";
 export function Today() {
   const { working } = useWorkspace(),
@@ -86,6 +88,47 @@ export function Today() {
     </motion.div>
   );
 }
+/** Step 1 for members: a one-way check-in. Submitting work is what marks them present. */
+function CheckIn({ status, at }: { status: string; at: string | null }) {
+  const { hours, time, today } = useWorkspace();
+  const { save, busy, problem } = useSave();
+  const clock = (t: string) => formatTime(today + "T" + t + ":00+05:30");
+  if (!at && status !== "not_marked") return null;
+  const open = !at && time >= hours.checkin_start && time < hours.checkin_end;
+  return (
+    <>
+      <Button
+        variant={open ? "primary" : "secondary"}
+        disabled={!open}
+        loading={busy}
+        onClick={() =>
+          save(
+            async () => {
+              const result = await checkIn();
+              if (result.status === "not_marked")
+                throw new ApiFailure(
+                  "CHECK_IN_CLOSED",
+                  "Check-in is closed right now.",
+                  409,
+                );
+            },
+            attendanceKeys,
+            "Checked in. Submit your work to get your attendance.",
+          )
+        }
+      >
+        {at
+          ? "Checked in at " + formatTime(at)
+          : open
+            ? "Check in"
+            : time < hours.checkin_start
+              ? "Check-in opens at " + clock(hours.checkin_start)
+              : "Check-in closed at " + clock(hours.checkin_end)}
+      </Button>
+      <Problem message={problem} />
+    </>
+  );
+}
 export function MyAttendance() {
   const { me, today, working, hours, time, founder } = useWorkspace();
   const day = useDay(today, today, founder),
@@ -106,13 +149,19 @@ export function MyAttendance() {
           ? "Absent today. Contact the founder if this is wrong"
           : s === "Waiting"
             ? time < hours.finalize_at
-              ? "Login marked. Submit your work before " + at(hours.finalize_at)
+              ? "Checked in. Submit your work before " +
+                at(hours.finalize_at) +
+                " to get your attendance"
               : "Work was not submitted in time"
             : time < hours.checkin_start
               ? "Attendance opens at " + at(hours.checkin_start)
-              : time > hours.checkin_end
+              : time >= hours.checkin_end
                 ? "Attendance window has closed for today"
-                : "Attendance window is open";
+                : founder
+                  ? "Attendance window is open"
+                  : "Check in before " +
+                    at(hours.checkin_end) +
+                    ", then submit your work";
   return (
     <section className="panel stack text-center">
       <h2>My attendance</h2>
@@ -125,9 +174,17 @@ export function MyAttendance() {
           View my dates ↓
         </a>
       ) : (
-        <Link href="/team/updates" className="action">
-          Submit work
-        </Link>
+        <>
+          {s !== "Day off" && member.data && (
+            <CheckIn
+              status={member.data.today_status}
+              at={member.data.checked_in_at}
+            />
+          )}
+          <Link href="/team/updates" className="action">
+            Submit work
+          </Link>
+        </>
       )}
     </section>
   );
@@ -275,7 +332,7 @@ export function Attendance() {
               </small>
             </span>
             <span className="subtle ml-auto">
-              Login time {p.checked_in_at ? formatTime(p.checked_in_at) : "—"}
+              Checked in {p.checked_in_at ? formatTime(p.checked_in_at) : "—"}
             </span>
             {p.set_by_founder && <small>Changed by founder</small>}
             {s === "Day off" ? s : <StatusBadge status={s} />}

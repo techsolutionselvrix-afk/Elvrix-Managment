@@ -42,6 +42,8 @@ export function createState() {
         role: "founder",
         group_id: null,
         avatar_path: null,
+        contact_email: null,
+        phone: null,
         joined_on: "2026-01-01",
       },
       {
@@ -53,10 +55,13 @@ export function createState() {
         role: "member",
         group_id: GROUP,
         avatar_path: null,
+        contact_email: "asha.rao@example.com",
+        phone: "+91 98765 43210",
         joined_on: "2026-01-01",
       },
     ] as Record<string, unknown>[],
-    status: { [FOUNDER]: "present", [MEMBER]: "pending" } as Record<string, string>,
+    status: { [FOUNDER]: "present", [MEMBER]: "not_marked" } as Record<string, string>,
+    checkedIn: {} as Record<string, string>,
     updates: [] as Record<string, unknown>[],
     ideas: [] as Record<string, unknown>[],
     payments: [] as Record<string, unknown>[],
@@ -157,11 +162,15 @@ export async function mockBackend(page: Page, state: State) {
       return json(route, {
         ...me,
         must_change_password: who === MEMBER && !state.passwordChanged,
-        contact_email: null,
-        phone: null,
         group_name: group?.name ?? null,
       });
-    if (path === "/v1/me/check-in") return json(route, { status: state.status[who] });
+    if (path === "/v1/me/check-in") {
+      if (state.status[who] === "not_marked") {
+        state.status[who] = "pending";
+        state.checkedIn[who] = new Date().toISOString();
+      }
+      return json(route, { status: state.status[who] });
+    }
     if (path === "/v1/me/password") {
       state.passwordChanged = true;
       return json(route, { ok: true });
@@ -176,6 +185,7 @@ export async function mockBackend(page: Page, state: State) {
         present_days: 4,
         absent_days: 1,
         today_status: state.status[who],
+        checked_in_at: state.checkedIn[who] ?? null,
         work_updates: state.updates.filter((u) => u.user_id === who).length,
         ideas: state.ideas.filter((i) => i.author_id === who).length,
         received: sum(paidTo(who)),
@@ -210,7 +220,7 @@ export async function mockBackend(page: Page, state: State) {
     if (path === "/v1/updates/files")
       return json(route, { path: who + "/" + state.today + "/x.pdf", file_name: "report.pdf" }, 201);
     if (path === "/v1/updates" && method === "POST") {
-      state.status[who] = "present";
+      if (state.status[who] === "pending") state.status[who] = "present";
       state.updates.unshift({
         id: crypto.randomUUID(),
         user_id: who,
@@ -274,7 +284,7 @@ export async function mockBackend(page: Page, state: State) {
           role: p.role,
           group_name: state.groups.find((g) => g.id === p.group_id)?.name ?? null,
           status: state.status[p.id as string] ?? "not_marked",
-          checked_in_at: new Date().toISOString(),
+          checked_in_at: state.checkedIn[p.id as string] ?? null,
           set_by_founder: false,
         })),
       );
@@ -309,9 +319,20 @@ export async function mockBackend(page: Page, state: State) {
         role: "member",
         group_id: body.group_id,
         avatar_path: null,
+        contact_email: null,
+        phone: null,
         joined_on: state.today,
       });
       return json(route, { id, team_id: "ELX-002", password: "Temp-Pass-1234" }, 201);
+    }
+    const member = path.match(/^\/v1\/members\/([^/]+)(\/avatar)?$/);
+    if (member) {
+      if (founderOnly())
+        return json(route, { error: { code: "FOUNDER_ONLY", message: "No." } }, 403);
+      const p = person(member[1]);
+      if (member[2]) p.avatar_path = p.id + "/photo.png";
+      else Object.assign(p, body);
+      return json(route, { ok: true, path: p.avatar_path });
     }
     if (path === "/v1/payments" && method === "GET")
       return json(route, {

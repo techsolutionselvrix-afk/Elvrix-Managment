@@ -24,6 +24,9 @@
   }
   body {
     @apply bg-ink font-body text-sm text-text tabular-nums;
+    /* Keep clear of notches, rounded corners and the iPhone home bar. */
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
   h1,
   h2,
@@ -64,7 +67,7 @@
     width: 100%;
   }
   .nav-item {
-    @apply flex items-center gap-3 px-3 min-h-11 rounded-control text-quiet hover:text-text hover:bg-raised aria-current:bg-cyan/10 aria-current:text-cyan font-medium;
+    @apply flex items-center gap-3 px-3 min-h-11 rounded-control text-quiet hover:text-text hover:bg-raised aria-[current=page]:bg-cyan/10 aria-[current=page]:text-cyan font-medium;
   }
   .team-shell nav.fixed .nav-item {
     @apply flex-col text-[11px] gap-1 justify-center px-0;
@@ -148,6 +151,11 @@
 }
 dialog[open] {
   animation: zoom 0.22s ease-out;
+}
+dialog.drawer {
+  padding-top: calc(1.25rem + env(safe-area-inset-top));
+  padding-right: calc(1.25rem + env(safe-area-inset-right));
+  padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
 }
 dialog[open].drawer {
   animation-name: slide;

@@ -25,6 +25,7 @@ import {
   PersonAvatar,
 } from "@/components/ui";
 import { values, Tabs, GroupSelect } from "@/components/shared";
+import { Contact } from "@/components/contact";
 import { Problem, QueryState } from "@/components/ui/query-state";
 import { formatDate } from "@/lib/format";
 import { useUpdates, submitWork } from "./queries";
@@ -159,14 +160,27 @@ function Card({
 }) {
   const photo = usePhoto(p.avatar_path);
   return (
-    <button
-      className="panel flex gap-3 items-center aria-pressed:border-cyan"
-      aria-pressed={selected}
-      onClick={pick}
+    <div
+      className={
+        "panel flex flex-col gap-1 min-w-0" + (selected ? " border-cyan" : "")
+      }
     >
-      <PersonAvatar name={p.full_name} src={photo.data} />
-      {p.full_name}
-    </button>
+      <button
+        className="flex gap-3 items-center text-left"
+        aria-label={p.full_name}
+        aria-pressed={selected}
+        onClick={pick}
+      >
+        <PersonAvatar name={p.full_name} src={photo.data} />
+        <span className="min-w-0">
+          <strong>{p.full_name}</strong>
+          <span className="subtle block">
+            {[p.team_id, p.designation].filter(Boolean).join(" · ")}
+          </span>
+        </span>
+      </button>
+      <Contact email={p.contact_email} phone={p.phone} />
+    </div>
   );
 }
 export function Updates({ groupId }: { groupId?: string }) {

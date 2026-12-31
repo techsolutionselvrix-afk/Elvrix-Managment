@@ -1,17 +1,29 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { Mark } from "../shared";
-export function Opening({ loginPath }: { loginPath: string }) {
+const SKIP = "skip-opening";
+/** Signing in reloads the page; do not play the animation twice in a row. */
+export const skipNextOpening = () => sessionStorage.setItem(SKIP, "yes");
+/** Plays on every full page load: a visit, a refresh, and after signing out. */
+export function Opening() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current!;
-    const showLogin = () => {
+    const reveal = () => {
       el.hidden = true;
       if (window.location.pathname === "/")
-        window.history.replaceState(null, "", loginPath);
+        window.history.replaceState(
+          null,
+          "",
+          /(^|; )portal=team/.test(document.cookie)
+            ? "/team/login"
+            : "/founder/login",
+        );
     };
-    if (sessionStorage.getItem("opened")) {
-      showLogin();
+    if (sessionStorage.getItem(SKIP)) {
+      // Later, because React runs effects twice in development.
+      setTimeout(() => sessionStorage.removeItem(SKIP));
+      reveal();
       return;
     }
     let stopped = false,
@@ -20,20 +32,22 @@ export function Opening({ loginPath }: { loginPath: string }) {
       if (stopped) return;
       stopped = true;
       kill();
-      showLogin();
-      sessionStorage.setItem("opened", "yes");
+      reveal();
     };
     window.addEventListener("keydown", end);
     window.addEventListener("click", end);
     import("gsap")
       .then(({ gsap }) => {
         if (stopped) return;
+        // Only the login pages have a card for the logo to land on.
+        const card = document.querySelectorAll(".login-card");
         const timeline = gsap.timeline({ onComplete: end });
         const lines = Array.from(el.querySelectorAll("line"));
         const minute = (new Date().getUTCMinutes() + 30) % 60;
         kill = () => {
           timeline.kill();
-          gsap.set(".login-card", { clearProps: "transform,opacity" });
+          if (card.length)
+            gsap.set(card, { clearProps: "transform,opacity" });
         };
         if (matchMedia("(prefers-reduced-motion:reduce)").matches) {
           timeline.to(el, { opacity: 0, duration: 0.15 });
@@ -98,8 +112,9 @@ export function Opening({ loginPath }: { loginPath: string }) {
             },
             2.6,
           )
-          .to(el, { opacity: 0, duration: 0.5 }, 2.6)
-          .from(".login-card", { opacity: 0, y: 28, duration: 0.5 }, 2.6);
+          .to(el, { opacity: 0, duration: 0.5 }, 2.6);
+        if (card.length)
+          timeline.from(card, { opacity: 0, y: 28, duration: 0.5 }, 2.6);
       })
       .catch(end);
     return () => {
@@ -108,12 +123,13 @@ export function Opening({ loginPath }: { loginPath: string }) {
       window.removeEventListener("click", end);
       window.removeEventListener("keydown", end);
     };
-  }, [loginPath]);
+  }, []);
   return (
     <div
       ref={ref}
       aria-hidden
-      className="fixed inset-0 z-50 bg-ink pointer-events-none"
+      data-opening
+      className="fixed inset-0 z-50 bg-ink"
     >
       <div className="grid place-items-center h-full">
         <div className="relative grid place-items-center">
