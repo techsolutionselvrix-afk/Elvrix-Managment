@@ -63,7 +63,7 @@ E2E_FOUNDER_EMAIL=... E2E_FOUNDER_PASSWORD=... python scripts/e2e_check.py --api
 
 ## Deploy (Render)
 
-`render.yaml` defines the service. In Render: New → Blueprint → pick this repository, then
+`render.yaml` in the repository root defines both services. In Render: New → Blueprint → pick this repository, then
 fill in `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and
 `CORS_ORIGINS` (your web app URL, e.g. `https://elvrix.vercel.app`). Render is used
 instead of a serverless host because work files can be up to 10 MB.
