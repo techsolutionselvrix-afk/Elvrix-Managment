@@ -12,7 +12,7 @@ from ..util import HHMM
 
 router = APIRouter(prefix="/v1", tags=["directory"])
 
-PERSON = "id,full_name,team_id,designation,is_active,role,group_id,avatar_path,joined_on"
+PERSON = "id,full_name,team_id,designation,is_active,role,group_id,avatar_path,joined_on,contact_email,phone"
 
 
 @router.get("/people")

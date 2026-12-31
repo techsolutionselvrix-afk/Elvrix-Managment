@@ -1,12 +1,12 @@
 # Elvrix Management API
 
-FastAPI backend for the Elvrix Management web app and Android app. Supabase provides
+FastAPI backend for the Elvrix Management web app (also installed on phones as a PWA). Supabase provides
 Postgres, sign-in and file storage.
 
 ```
-Web (Next.js) ─┐                      ┌─ Postgres (tables, SQL functions, row level security)
-               ├─► FastAPI (this) ───►┼─ Supabase Auth (logins)
-Android (Expo) ┘                      └─ Supabase Storage (work files, photos)
+Web app (PWA)                         ┌─ Postgres (tables, SQL functions, row level security)
+Phone / PC     ──► FastAPI (this) ───►┼─ Supabase Auth (logins)
+                                      └─ Supabase Storage (work files, photos)
 ```
 
 Clients sign in with Supabase Auth and send the access token to this API as
@@ -65,6 +65,5 @@ E2E_FOUNDER_EMAIL=... E2E_FOUNDER_PASSWORD=... python scripts/e2e_check.py --api
 
 `render.yaml` defines the service. In Render: New → Blueprint → pick this repository, then
 fill in `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and
-`CORS_ORIGINS` (your web app URL, e.g. `https://elvrix.vercel.app`). The Android app does
-not need a CORS entry. Render is used instead of a serverless host because work files can
-be up to 10 MB.
+`CORS_ORIGINS` (your web app URL, e.g. `https://elvrix.vercel.app`). Render is used
+instead of a serverless host because work files can be up to 10 MB.

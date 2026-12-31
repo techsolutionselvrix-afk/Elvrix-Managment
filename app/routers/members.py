@@ -3,11 +3,12 @@
 import logging
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field, field_validator, model_validator
+from fastapi import APIRouter, Depends, File, UploadFile
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 from ..deps import Caller, founder, supabase
 from ..errors import ApiError
+from ..photos import store_photo
 from ..supabase import Supabase
 from ..util import team_email, temporary_password
 
@@ -31,6 +32,13 @@ class MemberPatch(BaseModel):
     designation: str | None = Field(default=None, max_length=80)
     group_id: UUID | None = None
     is_active: bool | None = None
+    contact_email: EmailStr | None = None
+    phone: str | None = Field(default=None, max_length=20)
+
+    @field_validator("contact_email", "phone", mode="before")
+    @classmethod
+    def blank(cls, v: object) -> object:
+        return (v.strip() or None) if isinstance(v, str) else v
 
     @model_validator(mode="after")
     def something(self) -> "MemberPatch":
@@ -96,6 +104,24 @@ async def update_member(member_id: UUID, body: MemberPatch, who: Caller = Depend
     if not rows:
         raise ApiError("NOT_FOUND")
     return {"ok": True}
+
+
+@router.post("/{member_id}/avatar")
+async def upload_member_avatar(
+    member_id: UUID,
+    file: UploadFile = File(...),
+    who: Caller = Depends(founder),
+    sb: Supabase = Depends(supabase),
+) -> dict:
+    """Replaces a member's photo. It is stored in the member's own folder."""
+    member = [("id", f"eq.{member_id}"), ("role", "eq.member")]
+    rows, _ = await who.db.select("profiles", [("select", "id"), *member])
+    if not rows:
+        raise ApiError("NOT_FOUND")
+    # Storage lets people write only to their own folder, so the server does it.
+    path = await store_photo(sb.service(), str(member_id), file)
+    await who.db.update("profiles", member, {"avatar_path": path})
+    return {"path": path}
 
 
 @router.post("/{member_id}/reset-password")

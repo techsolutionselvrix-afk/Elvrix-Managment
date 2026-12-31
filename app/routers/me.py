@@ -1,13 +1,14 @@
-import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
+from ..config import ist_today
 from ..deps import Caller, caller, supabase
 from ..errors import ApiError
+from ..photos import store_photo
 from ..supabase import Supabase
-from ..util import MONTH, PAGE, PHOTO_LIMIT, PHOTO_TYPES, money, month_range
+from ..util import MONTH, PAGE, money, month_range
 
 router = APIRouter(prefix="/v1/me", tags=["me"])
 
@@ -36,7 +37,10 @@ async def me(who: Caller = Depends(caller), sb: Supabase = Depends(supabase)) ->
 
 @router.post("/check-in")
 async def check_in(who: Caller = Depends(caller)) -> dict:
-    """Marks today's attendance inside the check-in window. Safe to call repeatedly."""
+    """Records the check-in inside the window. It cannot be undone; repeats change nothing.
+
+    A member becomes present only after a work update. "not_marked" means the window is closed.
+    """
     return {"status": await who.db.rpc("check_in")}
 
 
@@ -44,6 +48,15 @@ async def check_in(who: Caller = Depends(caller)) -> dict:
 async def dashboard(who: Caller = Depends(caller)) -> dict:
     data = await who.db.rpc("my_dashboard")
     data["received"] = money(data.get("received", 0))
+    rows, _ = await who.db.select(
+        "attendance",
+        [
+            ("select", "checked_in_at"),
+            ("user_id", f"eq.{who.id}"),
+            ("work_date", f"eq.{ist_today().isoformat()}"),
+        ],
+    )
+    data["checked_in_at"] = rows[0]["checked_in_at"] if rows else None
     return data
 
 
@@ -119,13 +132,7 @@ async def update_profile(body: ProfileIn, who: Caller = Depends(caller)) -> dict
 @router.post("/avatar")
 async def upload_avatar(file: UploadFile = File(...), who: Caller = Depends(caller)) -> dict:
     """Stores a profile photo and returns its path for PATCH /v1/me/profile."""
-    extension = PHOTO_TYPES.get((file.content_type or "").lower())
-    data = await file.read(PHOTO_LIMIT + 1)
-    if not extension or not data or len(data) > PHOTO_LIMIT:
-        raise ApiError("INVALID_PHOTO")
-    path = f"{who.id}/{uuid.uuid4()}.{extension}"
-    await who.db.upload("avatars", path, data, file.content_type or "image/jpeg")
-    return {"path": path}
+    return {"path": await store_photo(who.db, who.id, file)}
 
 
 class PasswordIn(BaseModel):
@@ -146,6 +153,8 @@ async def change_password(
             raise ApiError("WRONG_PASSWORD")
         if not await sb.password_ok(who.email, body.current_password):
             raise ApiError("WRONG_PASSWORD")
+    service = sb.service()
     await sb.set_own_password(who.token, body.new_password)
-    await who.db.rpc("password_changed")
+    # Only the server may clear this, so the temporary password cannot be kept.
+    await service.update("profiles", [("id", f"eq.{who.id}")], {"must_change_password": False})
     return {"ok": True}

@@ -89,6 +89,18 @@ def test_check_in_surfaces_site_closed(client, mock):
     assert r.json()["error"] == {"code": "SITE_CLOSED", "message": "The site is closed right now."}
 
 
+@pytest.mark.parametrize(
+    "rows,expected",
+    [([{"checked_in_at": "2026-12-31T05:37:00+00:00"}], "2026-12-31T05:37:00+00:00"), ([], None)],
+)
+def test_dashboard_includes_check_in_time(client, mock, rows, expected):
+    mock.post(REST + "/rpc/my_dashboard").respond(200, json={"today_status": "pending", "received": "10"})
+    route = mock.get(REST + "/attendance").respond(200, json=rows)
+    r = client.get("/v1/me/dashboard", headers=MEMBER_AUTH)
+    assert r.status_code == 200 and r.json()["checked_in_at"] == expected
+    assert route.calls.last.request.url.params["user_id"] == f"eq.{MEMBER}"
+
+
 # Members ----------------------------------------------------------------------
 
 
@@ -128,6 +140,51 @@ def test_reset_password_reports_missing_login(client, mock):
     mock.get(BASE + f"/auth/v1/admin/users/{MEMBER}").respond(404, json={})
     r = client.post(f"/v1/members/{MEMBER}/reset-password", headers=AUTH)
     assert r.status_code == 409 and "ELX-002" in r.json()["error"]["message"]
+
+
+def test_people_include_contact_details(client, mock):
+    route = mock.get(REST + "/profiles").respond(200, json=[])
+    assert client.get("/v1/people", headers=MEMBER_AUTH).status_code == 200
+    assert {"contact_email", "phone"} <= set(route.calls.last.request.url.params["select"].split(","))
+
+
+def test_founder_edits_member_contact_details(client, mock):
+    saved = mock.patch(REST + "/profiles").respond(200, json=[{"id": MEMBER}])
+    url = f"/v1/members/{MEMBER}"
+    r = client.patch(url, headers=AUTH, json={"contact_email": " asha@example.com ", "phone": " "})
+    assert r.status_code == 200, r.text
+    assert json.loads(saved.calls.last.request.content) == {
+        "contact_email": "asha@example.com",
+        "phone": None,
+    }
+    assert client.patch(url, headers=AUTH, json={"contact_email": "nope"}).status_code == 422
+    assert client.patch(url, headers=MEMBER_AUTH, json={"phone": "1"}).status_code == 403
+
+
+def test_founder_replaces_member_photo(client, mock):
+    mock.get(REST + "/profiles").respond(200, json=[{"id": MEMBER}])
+    stored = mock.post(url__startswith=BASE + "/storage/v1/object/avatars/").respond(200, json={})
+    saved = mock.patch(REST + "/profiles").respond(200, json=[{"id": MEMBER}])
+    url = f"/v1/members/{MEMBER}/avatar"
+    r = client.post(url, headers=AUTH, files={"file": ("a.png", b"x", "image/png")})
+    assert r.status_code == 200, r.text
+    path = r.json()["path"]
+    assert path.startswith(MEMBER + "/") and path.endswith(".png")
+    assert str(stored.calls.last.request.url).endswith(path)
+    assert json.loads(saved.calls.last.request.content) == {"avatar_path": path}
+    bad = client.post(url, headers=AUTH, files={"file": ("a.gif", b"x", "image/gif")})
+    assert bad.json()["error"]["code"] == "INVALID_PHOTO"
+    assert (
+        client.post(url, headers=MEMBER_AUTH, files={"file": ("a.png", b"x", "image/png")}).status_code == 403
+    )
+
+
+def test_photo_upload_needs_an_existing_member(client, mock):
+    mock.get(REST + "/profiles").respond(200, json=[])
+    r = client.post(
+        f"/v1/members/{FOUNDER}/avatar", headers=AUTH, files={"file": ("a.png", b"x", "image/png")}
+    )
+    assert r.status_code == 404
 
 
 def test_member_patch_requires_a_change(client):
@@ -269,7 +326,20 @@ def test_password_change_checks_current_password(client, mock):
 def test_first_password_needs_no_current_one(client, mock):
     mock.get(REST + "/profiles").respond(200, json=[{"must_change_password": True}])
     changed = mock.put(BASE + "/auth/v1/user").respond(200, json={"id": MEMBER})
-    done = mock.post(REST + "/rpc/password_changed").respond(204)
+    done = mock.patch(REST + "/profiles").respond(200, json=[{"id": MEMBER}])
     r = client.post("/v1/me/password", headers=MEMBER_AUTH, json={"new_password": "a-new-password-1"})
     assert r.status_code == 200, r.text
-    assert changed.called and done.called
+    assert changed.called
+    # The flag is cleared by the server, never with the member's own access.
+    sent = done.calls.last.request
+    assert json.loads(sent.content) == {"must_change_password": False}
+    assert sent.url.params["id"] == f"eq.{MEMBER}"
+    assert sent.headers["apikey"] == "sb_secret_test" and "authorization" not in sent.headers
+
+
+def test_rejected_password_keeps_the_first_password_rule(client, mock):
+    mock.get(REST + "/profiles").respond(200, json=[{"must_change_password": True}])
+    mock.put(BASE + "/auth/v1/user").respond(422, json={"error_code": "same_password"})
+    cleared = mock.patch(REST + "/profiles").respond(200, json=[])
+    r = client.post("/v1/me/password", headers=MEMBER_AUTH, json={"new_password": "a-new-password-1"})
+    assert r.json()["error"]["code"] == "SAME_PASSWORD" and not cleared.called

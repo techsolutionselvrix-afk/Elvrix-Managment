@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     # Server only. Needed to create members and reset passwords.
     supabase_secret_key: str = ""
     # Comma separated list of browser origins allowed to call the API.
-    cors_origins: str = "http://localhost:3000,http://localhost:8081"
+    cors_origins: str = "http://localhost:3000"
     team_email_domain: str = "team.elvrixtechsolutions.com"
 
     @property
