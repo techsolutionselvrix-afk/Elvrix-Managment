@@ -1,0 +1,47 @@
+# Render Blueprint: the API and the website, on free plans.
+# Free services sleep when unused; change `plan` to starter to keep them awake.
+# Values marked sync: false are typed into Render, never saved here.
+services:
+  - type: web
+    name: elvrix-management-api
+    runtime: python
+    region: singapore
+    plan: free
+    rootDir: Elvrix-Management-Backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*"
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      # The website's address, for example https://elvrix-management.onrender.com
+      - key: CORS_ORIGINS
+        sync: false
+      - key: TEAM_EMAIL_DOMAIN
+        value: team.elvrixtechsolutions.com
+
+  - type: web
+    name: elvrix-management
+    runtime: node
+    region: singapore
+    plan: free
+    rootDir: Elvrix-Managment-Frontend-
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /founder/login
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        sync: false
+      - key: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      # The API's address, for example https://elvrix-management-api.onrender.com
+      - key: NEXT_PUBLIC_API_URL
+        sync: false
