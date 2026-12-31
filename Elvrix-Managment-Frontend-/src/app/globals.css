@@ -1,0 +1,183 @@
+@import "tailwindcss";
+@theme {
+  --color-ink: #0b1016;
+  --color-surface: #141b23;
+  --color-raised: #242b33;
+  --color-text: #eaf2f8;
+  --color-quiet: #8fa1b3;
+  --color-cyan: #01f6fb;
+  --color-blue: #057ad7;
+  --color-logo-aqua: #00e9f7;
+  --color-logo-sky: #00a8df;
+  --color-present: #3ddc97;
+  --color-waiting: #ffc857;
+  --color-absent: #ff6b6b;
+  --font-display: "Space Grotesk Variable", sans-serif;
+  --font-body: "Inter Variable", sans-serif;
+  --radius-card: 16px;
+  --radius-control: 10px;
+}
+@layer base {
+  html {
+    color-scheme: dark;
+    scroll-padding-top: 6rem;
+  }
+  body {
+    @apply bg-ink font-body text-sm text-text tabular-nums;
+    /* Keep clear of notches, rounded corners and the iPhone home bar. */
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-display font-semibold tracking-tight;
+  }
+  h1 {
+    font-size: 28px;
+  }
+  h2 {
+    font-size: 20px;
+  }
+  button,
+  select,
+  summary,
+  input[type="date"] {
+    cursor: pointer;
+  }
+  :disabled {
+    @apply cursor-not-allowed opacity-50;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-cyan);
+    outline-offset: 3px;
+  }
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+    min-width: 0;
+  }
+  dialog {
+    color: inherit;
+  }
+}
+@layer components {
+  .login-card .segment {
+    width: 100%;
+  }
+  .nav-item {
+    @apply flex items-center gap-3 px-3 min-h-11 rounded-control text-quiet hover:text-text hover:bg-raised aria-[current=page]:bg-cyan/10 aria-[current=page]:text-cyan font-medium;
+  }
+  .team-shell nav.fixed .nav-item {
+    @apply flex-col text-[11px] gap-1 justify-center px-0;
+  }
+  .action {
+    @apply inline-flex min-h-11 items-center gap-2 justify-center px-4 rounded-control font-semibold bg-cyan text-ink hover:opacity-85;
+  }
+  .subtle {
+    @apply text-quiet text-sm font-normal;
+  }
+  .stack {
+    @apply grid gap-4 min-w-0 content-start;
+  }
+  .pair {
+    @apply grid gap-5 xl:grid-cols-2;
+  }
+  .page-enter {
+    animation: page-in 0.2s ease-out;
+  }
+  .panel {
+    overflow-wrap: anywhere;
+  }
+  .dial {
+    background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--color-blue) 19%, transparent) 27%,
+      transparent 68%
+    );
+  }
+  .mesh {
+    background-image:
+      linear-gradient(var(--color-raised) 1px, transparent 1px),
+      linear-gradient(90deg, var(--color-raised) 1px, transparent 1px);
+    background-size: 52px 52px;
+    mask-image: radial-gradient(ellipse, black, transparent 74%);
+  }
+  @media (640px <= width < 1024px) {
+    .founder-shell aside a span {
+      display: none;
+    }
+    .founder-shell aside a {
+      justify-content: center;
+    }
+  }
+  .panel {
+    @apply bg-surface rounded-card border border-raised p-5 sm:p-6 min-w-0;
+  }
+  .field {
+    @apply bg-ink/60 border border-raised rounded-control px-3 py-2.5 min-h-11 w-full placeholder:text-quiet/70 aria-invalid:border-absent;
+  }
+  .segment {
+    @apply rounded-control flex bg-surface p-1 border border-raised gap-1;
+  }
+  .segment button {
+    @apply min-h-11 rounded-lg font-medium flex-1 px-2 sm:px-4 text-quiet hover:text-text aria-pressed:text-cyan aria-pressed:bg-cyan/10;
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes slide {
+  from {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+@keyframes zoom {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+dialog[open] {
+  animation: zoom 0.22s ease-out;
+}
+dialog.drawer {
+  padding-top: calc(1.25rem + env(safe-area-inset-top));
+  padding-right: calc(1.25rem + env(safe-area-inset-right));
+  padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
+}
+dialog[open].drawer {
+  animation-name: slide;
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+  dialog[open],
+  .page-enter,
+  .row-enter {
+    animation: fade 0.15s !important;
+  }
+  .animate-spin,
+  .animate-pulse {
+    animation: none !important;
+  }
+}

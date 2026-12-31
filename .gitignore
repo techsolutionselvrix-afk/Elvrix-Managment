@@ -1,8 +1,5 @@
+.env
+.env.*
+!.env.example
 node_modules/
-.next/
-*.tsbuildinfo
-.env*
-next-env.d.ts
-test-results/
-playwright-report/
-*.log
+.venv/

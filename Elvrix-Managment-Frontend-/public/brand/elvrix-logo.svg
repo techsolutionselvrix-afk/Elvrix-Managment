@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="414 151 229 265" role="img" aria-label="Elvrix TechSolutions">
+  <defs>
+    <linearGradient id="elvrix" gradientUnits="userSpaceOnUse" x1="529" x2="529" y1="151" y2="415">
+      <stop stop-color="#01f6fb"/>
+      <stop offset=".32" stop-color="#00e9f7"/>
+      <stop offset=".65" stop-color="#00a8df"/>
+      <stop offset="1" stop-color="#057ad7"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#elvrix)">
+    <path d="M414 338 455.5 293.5 419 243 564.5 169.5 550 151.5 629.5 154.5 587 222.5 581 201 472.5 255.5 486 274 582 225 582 265 544.5 283.5 A15 15 0 0 0 514.5 283.5Z"/>
+    <path d="M544.5 283.5 582 263 582 287 491.5 337.5 521.5 370 579 335.5 563 317.5 643 317.5 604 388 596.5 366.5 514 415.5 443.5 339 521.5 296 A15 15 0 0 0 544.5 283.5Z"/>
+  </g>
+</svg>
